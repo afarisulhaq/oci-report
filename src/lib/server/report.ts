@@ -1,0 +1,161 @@
+import { spawn } from 'node:child_process';
+import { mkdirSync, readFileSync, existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { db } from './db';
+import { channels, getSetting, reportEnv } from './settings';
+import type { ReportData, RunSummary } from '$lib/types';
+
+const DATA_DIR = resolve(process.env.DATA_DIR ?? './data');
+export const SNAPSHOT_DIR = resolve(DATA_DIR, 'snapshot');
+const SCRIPT = process.env.REPORT_SCRIPT ?? '/opt/oci-report/oci_free_tier_report.py';
+const PYTHON = process.env.PYTHON_BIN ?? 'python3';
+const TIMEOUT_MS = Number(process.env.REPORT_TIMEOUT_MS ?? 180_000);
+
+export interface RunResult {
+	id: number;
+	ok: boolean;
+	exitCode: number;
+	stderr: string;
+	durationMs: number;
+	report: ReportData | null;
+}
+
+let running: Promise<RunResult> | null = null;
+
+export const isRunning = () => running !== null;
+
+/** Build one report and push it to the enabled channels. Single-flight: concurrent callers share the run. */
+export function runReport(trigger: string, only?: string[]): Promise<RunResult> {
+	if (running) return running;
+	running = execute(trigger, only).finally(() => {
+		running = null;
+	});
+	return running;
+}
+
+function execute(trigger: string, only?: string[]): Promise<RunResult> {
+	mkdirSync(SNAPSHOT_DIR, { recursive: true });
+	const list = only && only.length ? only : channels();
+	const started = Date.now();
+	const stderrChunks: string[] = [];
+	const insert = db.prepare(
+		'INSERT INTO run (started_at, channels, error) VALUES (?, ?, ?)'
+	);
+	const runId = Number(insert.run(new Date(started).toISOString(), `${trigger}:${list.join(',')}`, null).lastInsertRowid);
+
+	const args = [SCRIPT, '--to', list.join(','), '--out', SNAPSHOT_DIR];
+
+	return new Promise<RunResult>((done) => {
+		let finished = false;
+		const finish = (exitCode: number, error: string | null) => {
+			if (finished) return;
+			finished = true;
+			const durationMs = Date.now() - started;
+			const stderr = stderrChunks.join('').slice(-8000);
+			let report: ReportData | null = null;
+			const snapshot = resolve(SNAPSHOT_DIR, 'report.json');
+			if (exitCode === 0 && existsSync(snapshot)) {
+				try {
+					report = JSON.parse(readFileSync(snapshot, 'utf8')) as ReportData;
+				} catch (e) {
+					error = `report.json is not valid JSON: ${(e as Error).message}`;
+				}
+			}
+			const ok = exitCode === 0 && report !== null;
+			db.prepare(
+				`UPDATE run SET finished_at = ?, ok = ?, exit_code = ?, duration_ms = ?, error = ?, stderr = ?, report_json = ?
+				 WHERE id = ?`
+			).run(
+				new Date().toISOString(),
+				ok ? 1 : 0,
+				exitCode,
+				durationMs,
+				ok ? null : (error ?? stderr.split('\n').filter(Boolean).pop() ?? `exit ${exitCode}`),
+				stderr,
+				report ? JSON.stringify(report) : null,
+				runId
+			);
+			prune();
+			done({ id: runId, ok, exitCode, stderr, durationMs, report });
+		};
+
+		let child;
+		try {
+			child = spawn(PYTHON, args, {
+				cwd: SNAPSHOT_DIR,
+				env: { ...process.env, ...reportEnv(), REPORT_TO: list.join(','), WEB_DIR: SNAPSHOT_DIR },
+				stdio: ['ignore', 'pipe', 'pipe']
+			});
+		} catch (e) {
+			finish(127, `cannot start ${PYTHON}: ${(e as Error).message}`);
+			return;
+		}
+
+		const timer = setTimeout(() => {
+			child.kill('SIGKILL');
+			finish(124, `timed out after ${Math.round(TIMEOUT_MS / 1000)}s`);
+		}, TIMEOUT_MS);
+
+		child.stdout.on('data', (b) => stderrChunks.push(b.toString()));
+		child.stderr.on('data', (b) => stderrChunks.push(b.toString()));
+		child.on('error', (e) => {
+			clearTimeout(timer);
+			finish(127, `cannot start ${PYTHON}: ${e.message}`);
+		});
+		child.on('close', (code) => {
+			clearTimeout(timer);
+			finish(code ?? 1, null);
+		});
+	});
+}
+
+function prune() {
+	const keep = Math.max(20, getSetting('keep_runs'));
+	db.prepare(
+		`DELETE FROM run WHERE id NOT IN (SELECT id FROM run ORDER BY started_at DESC LIMIT ?)`
+	).run(keep);
+}
+
+function parseRun(row: { report_json: string | null } & RunSummary): ReportData | null {
+	if (!row.report_json) return null;
+	try {
+		return JSON.parse(row.report_json) as ReportData;
+	} catch {
+		return null;
+	}
+}
+
+export interface Snapshot {
+	run: RunSummary | null;
+	report: ReportData | null;
+	previous: ReportData | null;
+}
+
+export function latest(): Snapshot {
+	const rows = db
+		.prepare('SELECT * FROM run ORDER BY started_at DESC LIMIT 2')
+		.all() as ({ report_json: string | null } & RunSummary)[];
+	const run = rows[0] ? { ...rows[0] } : null;
+	if (run) delete (run as { report_json?: string | null }).report_json;
+	return {
+		run,
+		report: rows[0] ? parseRun(rows[0]) : null,
+		previous: rows[1] ? parseRun(rows[1]) : null
+	};
+}
+
+export function history(limit = 60): RunSummary[] {
+	return db
+		.prepare(
+			'SELECT id, started_at, finished_at, ok, exit_code, duration_ms, channels, error FROM run ORDER BY started_at DESC LIMIT ?'
+		)
+		.all(limit) as RunSummary[];
+}
+
+/** Sparkline series: one point per run, from the A1 usage row when it exists. */
+export function series(limit = 40): { at: string; ok: boolean }[] {
+	return db
+		.prepare('SELECT started_at AS at, ok FROM run ORDER BY started_at DESC LIMIT ?')
+		.all(limit)
+		.reverse() as { at: string; ok: boolean }[];
+}

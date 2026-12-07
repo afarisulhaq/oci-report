@@ -1,0 +1,13 @@
+{
+	"name": "OCI Free Tier",
+	"short_name": "OCI Free",
+	"description": "Laporan Always Free Oracle Cloud: biaya, A1, storage, egress.",
+	"start_url": "/",
+	"scope": "/",
+	"display": "standalone",
+	"background_color": "#0b0c0e",
+	"theme_color": "#0b0c0e",
+	"icons": [
+		{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+	]
+}

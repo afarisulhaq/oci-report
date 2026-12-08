@@ -159,8 +159,21 @@ export interface WaOptions {
 	device: string;
 }
 
+/**
+ * Wayits mounts its gateway under `/api/gateway`, and the send endpoint is `<base>/send/message`.
+ * People paste the origin, the bare `/api`, or the full endpoint; all of them used to produce a
+ * bare 404 from Caddy/Next. Normalise to the base so any of those work.
+ */
+export function waBaseUrl(input: string): string {
+	let u = input.trim().replace(/\/+$/, '');
+	u = u.replace(/\/send\/message$/i, ''); // full endpoint pasted
+	if (/^https?:\/\/[^/]+$/i.test(u)) return `${u}/api/gateway`; // origin only
+	if (/\/api$/i.test(u)) return `${u}/gateway`; // bare /api, missing the mount point
+	return u;
+}
+
 export async function testWa(o: WaOptions): Promise<TestOutcome> {
-	const url = o.url.trim().replace(/\/+$/, '');
+	const url = waBaseUrl(o.url);
 	const token = o.token.trim();
 	const to = o.to.trim();
 	const device = o.device.trim();
@@ -194,6 +207,12 @@ export async function testWa(o: WaOptions): Promise<TestOutcome> {
 		const body = await res.text();
 		if (res.status === 401 || res.status === 403) {
 			return { ok: false, message: `Gateway menolak API key (HTTP ${res.status}): ${body.slice(0, 160)}` };
+		}
+		if (res.status === 404) {
+			return {
+				ok: false,
+				message: `Gateway tidak punya endpoint ${url}/send/message (HTTP 404). URL gateway harus root gateway, misalnya https://wa-gateway.afhaq.com/api/gateway — bukan …/api.`
+			};
 		}
 		if (res.status >= 300) {
 			return { ok: false, message: `Gateway gagal (HTTP ${res.status}): ${body.slice(0, 160)}` };

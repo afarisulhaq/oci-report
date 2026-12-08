@@ -4,7 +4,7 @@ import { getSetting, publicSettings, setSetting } from '$lib/server/settings';
 import { isValidCron } from '$lib/cron';
 import { hashPassword, endAllSessions, getUser } from '$lib/server/auth';
 import { passkeys, removePasskey } from '$lib/server/webauthn';
-import { testTelegram, testWa } from '$lib/server/deliver';
+import { testTelegram, testWa, waBaseUrl } from '$lib/server/deliver';
 
 const TZ_OK = (tz: string) => {
 	try {
@@ -32,7 +32,7 @@ export const actions: Actions = {
 		if (!isValidCron(schedule)) return fail(400, { error: 'Jadwal cron tidak valid. Contoh: 0 7 * * *' });
 		if (!TZ_OK(timezone)) return fail(400, { error: `Zona waktu "${timezone}" tidak dikenal.` });
 
-		const waUrl = str('wa_gateway_url') || 'https://wa-gateway.afhaq.com/api/gateway';
+		const waUrl = waBaseUrl(str('wa_gateway_url') || 'https://wa-gateway.afhaq.com/api/gateway');
 		if (!/^https:\/\/[\w.-]+/.test(waUrl)) return fail(400, { error: 'URL gateway harus https://…' });
 		const waTo = str('wa_to');
 		if (bool('wa_enabled') && waTo && !/^\+?[\d\s-]{8,20}(@s\.whatsapp\.net)?$/.test(waTo)) {

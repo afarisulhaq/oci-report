@@ -177,7 +177,7 @@
 		<div class="field">
 			<label for="wa_gateway_url">URL gateway</label>
 			<input id="wa_gateway_url" name="wa_gateway_url" type="text" value={data.settings.wa_gateway_url} spellcheck="false" />
-			<p class="hint">Gateway Wayits. Endpoint yang dipanggil: <code>…/send/message</code></p>
+			<p class="hint">API Wayits ada di <code>/api/gateway</code>; yang dipanggil <code>…/send/message</code>. Cukup tulis base-nya, mis. <code>https://wa-gateway.afhaq.com/api/gateway</code>.</p>
 		</div>
 		<div class="grid2">
 			<div class="field">

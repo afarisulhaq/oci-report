@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { db } from './db';
 import { channels, getSetting, reportEnv } from './settings';
-import { REPORT_SCRIPT as SCRIPT, PYTHON_BIN as PYTHON } from './preflight';
+import { REPORT_SCRIPT as SCRIPT, PYTHON_BIN as PYTHON, scriptMissingReason } from './preflight';
 import type { ReportData, RunSummary } from '$lib/types';
 
 const DATA_DIR = resolve(process.env.DATA_DIR ?? './data');
@@ -37,7 +37,7 @@ export function runReport(trigger: string, only?: string[]): Promise<RunResult> 
 function execute(trigger: string, only?: string[]): Promise<RunResult> {
 	mkdirSync(SNAPSHOT_DIR, { recursive: true });
 	if (!existsSync(SCRIPT)) {
-		const message = `script laporan tidak ditemukan: ${SCRIPT}`;
+		const message = `script laporan tidak ditemukan: ${SCRIPT}. ${scriptMissingReason()}`;
 		const runId = Number(
 			db.prepare('INSERT INTO run (started_at, channels, error) VALUES (?, ?, ?)')
 				.run(new Date().toISOString(), trigger, message).lastInsertRowid

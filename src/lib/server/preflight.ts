@@ -1,4 +1,4 @@
-import { existsSync, accessSync, constants } from 'node:fs';
+import { existsSync, accessSync, readdirSync, constants } from 'node:fs';
 import { dirname, join, isAbsolute } from 'node:path';
 
 export interface Problem {
@@ -8,6 +8,25 @@ export interface Problem {
 
 export const REPORT_SCRIPT = process.env.REPORT_SCRIPT ?? '/opt/oci-report/oci_free_tier_report.py';
 export const PYTHON_BIN = process.env.PYTHON_BIN ?? 'python3';
+
+/**
+ * The script ships inside the image, so a missing one almost always means something is mounted
+ * over /opt/oci-report. Say which, instead of blaming the build.
+ */
+export function scriptMissingReason(): string {
+	const dir = dirname(REPORT_SCRIPT);
+	if (!existsSync(dir)) return `${dir} tidak ada di dalam container.`;
+	let entries: string[] = [];
+	try {
+		entries = readdirSync(dir);
+	} catch {
+		return `${dir} tidak bisa dibaca user di dalam container.`;
+	}
+	if (entries.length === 0) {
+		return `${dir} ada tapi kosong — biasanya bind mount lama (mis. REPORT_DIR di docker-compose.yml) menutupi isi image. Hapus volume itu lalu \`docker compose up -d --build\`.`;
+	}
+	return `${dir} berisi: ${entries.slice(0, 5).join(', ')} — tidak ada ${REPORT_SCRIPT.split('/').pop()}.`;
+}
 
 /**
  * Startup sanity check. The script ships inside the image, so these should never fire — which is
@@ -20,7 +39,7 @@ export function preflight(): Problem[] {
 	if (!existsSync(REPORT_SCRIPT)) {
 		problems.push({
 			code: 'report_script_missing',
-			message: `${REPORT_SCRIPT} tidak ada di image. Image ini dibangun tanpa report/ — lihat report/README.md.`
+			message: `${REPORT_SCRIPT} tidak ada. ${scriptMissingReason()}`
 		});
 	} else {
 		try {

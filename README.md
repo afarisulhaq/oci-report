@@ -44,7 +44,7 @@ kurang, dan `curl localhost:3000/api/healthz` (di dalam container) menampilkan d
 
 | Kode | Artinya |
 | --- | --- |
-| `report_script_missing` | Image dibangun tanpa `report/` — jalankan `./sync-report.sh` lalu build ulang. |
+| `report_script_missing` | Script tidak ada di `/opt/oci-report`. Paling sering: bind mount lama (`REPORT_DIR`) menutupi isi image — hapus volume itu dari `docker-compose.yml`. Kalau memang belum ikut ter-vendor: `./sync-report.sh` lalu build ulang. |
 | `locales_missing` | Script ada tapi folder `locales/` tidak ikut. Laporan jalan, hanya bahasa Inggris. |
 | `settings_key_missing` | `SETTINGS_KEY` kosong. Token dienkripsi pakai kunci acak yang hilang bersama volume. |
 | `origin_missing` | `ORIGIN` kosong — login passkey akan gagal. |

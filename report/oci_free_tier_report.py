@@ -1026,6 +1026,31 @@ def render(rep: Report, fmt: str) -> str:
     return render_markdown(rep)
 
 
+def render_telegram(rep: Report) -> str:
+    esc = html.escape
+    if rep.setup_needed:
+        lines = render_setup(rep, markdown=False).splitlines()
+        return "".join(f"<p>{esc(line.strip())}</p>" for line in lines if line.strip())
+
+    icons = _icons()
+    title, meta, _, *summary = _header(rep, bold=False)
+    blocks = [f"<p><b>{esc(title)}</b></p>", f"<p>{esc(meta)}</p>"]
+    blocks.extend(f"<p>{esc(line)}</p>" for line in summary)
+    for sec in rep.sections:
+        cols = sec.columns + [T("col.status")]
+        head = "".join(f"<th>{esc(col)}</th>" for col in cols)
+        rows = []
+        for row in sec.rows:
+            values = "".join(f'<td align="right">{esc(cell)}</td>' for cell in row.cells[1:])
+            rows.append(
+                f"<tr><td>{esc(row.cells[0])}</td>{values}"
+                f'<td align="center">{esc(icons[row.status])}</td></tr>'
+            )
+        blocks.append(f"<table bordered striped compact><tr>{head}</tr>{''.join(rows)}</table>")
+    blocks.extend(f"<p>{esc(line)}</p>" for line in _footer(rep, bold=False) if line)
+    return "".join(blocks)
+
+
 # ---------------------------------------------------------------- web page
 WEB_CSS = """
 :root{color-scheme:light dark;--bg:#f6f7f9;--fg:#15171c;--muted:#646a76;--card:#fff;--line:#e2e4e9;
@@ -1176,13 +1201,23 @@ def _chunks(text: str, limit: int) -> list[str]:
     return out or [""]
 
 
-def send_telegram(text: str) -> None:
+def send_telegram(rep: Report) -> None:
     token = setting("TELEGRAM_BOT_TOKEN")
     chat = setting("TELEGRAM_CHAT_ID")
     if not token or not chat:
         raise RuntimeError("TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID are required")
     api = (setting("TELEGRAM_API") or "https://api.telegram.org").rstrip("/")
-    for part in _chunks(text, TG_CHUNK):
+    status, body = _http_json(
+        f"{api}/bot{token}/sendRichMessage",
+        {"chat_id": chat, "rich_message": {"html": render_telegram(rep)}},
+    )
+    if status == 200:
+        return
+    if status != 404:
+        raise RuntimeError(f"Telegram HTTP {status}: {body[:200]}")
+
+    # Older Bot API servers return 404 for an unknown method.
+    for part in _chunks(render(rep, "plain"), TG_CHUNK):
         status, body = _http_json(
             f"{api}/bot{token}/sendMessage",
             {
@@ -1203,7 +1238,10 @@ def send_wa(text: str) -> None:
     to = setting("WA_TO")
     if not token or not to:
         raise RuntimeError("WA_GATEWAY_TOKEN and WA_TO are required")
-    headers = {"Authorization": f"Bearer {token}"}
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "User-Agent": f"oci-free-tier-report/{__version__}",
+    }
     device = setting("WA_DEVICE_ID")
     if device:
         headers["X-Device-Id"] = device
@@ -1235,7 +1273,7 @@ def deliver(rep: Report, targets: list[str], out_dir: Path | None = None) -> lis
     for name in targets:
         try:
             if name == "telegram":
-                send_telegram(render_mono(rep, fenced=False))
+                send_telegram(rep)
                 print(T("deliver.telegram", chat=setting("TELEGRAM_CHAT_ID")), file=sys.stderr)
             elif name in ("wa", "whatsapp"):
                 send_wa(render_mono(rep, fenced=False))

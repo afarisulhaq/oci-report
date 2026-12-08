@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from '$app/state';
+	import { enhance } from '$app/forms';
 	import type { LayoutData } from './$types';
 
 	let { data, children }: { data: LayoutData; children: import('svelte').Snippet } = $props();
@@ -9,6 +10,18 @@
 		{ href: '/history', label: 'Riwayat', icon: 'history' },
 		{ href: '/settings', label: 'Pengaturan', icon: 'settings' }
 	] as const;
+
+	let refreshing = $state(false);
+	let onReport = $derived(page.url.pathname === '/');
+	let working = $derived(refreshing || Boolean((page.data as { running?: boolean }).running));
+
+	const refresh = () => {
+		refreshing = true;
+		return async ({ update }: { update: () => Promise<void> }) => {
+			await update();
+			refreshing = false;
+		};
+	};
 
 	const isActive = (href: string) =>
 		href === '/' ? page.url.pathname === '/' : page.url.pathname.startsWith(href);
@@ -69,9 +82,20 @@
 			{@render mark()}
 			<strong>OCI Free Tier</strong>
 		</a>
-		<form method="POST" action="/logout">
-			<button class="icon-btn" type="submit" title="Keluar" aria-label="Keluar">{@render icon('logout')}</button>
-		</form>
+		<div class="top-actions">
+			{#if onReport}
+				<form method="POST" action="/?/refresh" use:enhance={refresh}>
+					<button class="icon-btn top-refresh" type="submit" disabled={working} title="Perbarui laporan" aria-label={working ? 'Mengambil data' : 'Perbarui laporan'}>
+						<svg class:spin={working} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+							<path d="M20 12a8 8 0 1 1-2.34-5.66" /><path d="M20 4v5h-5" />
+						</svg>
+					</button>
+				</form>
+			{/if}
+			<form method="POST" action="/logout">
+				<button class="icon-btn" type="submit" title="Keluar" aria-label="Keluar">{@render icon('logout')}</button>
+			</form>
+		</div>
 	</header>
 
 	<main class="main" id="konten" tabindex="-1">
@@ -251,9 +275,20 @@
 			gap: 12px;
 			min-height: 60px;
 			padding: env(safe-area-inset-top, 0px) 8px 0 18px;
-			background: color-mix(in oklab, var(--bg) 86%, transparent);
-			backdrop-filter: saturate(1.4) blur(14px);
-			-webkit-backdrop-filter: saturate(1.4) blur(14px);
+			background: var(--bg);
+			border-bottom: 1px solid transparent;
+		}
+		.top-actions {
+			display: flex;
+			align-items: center;
+			gap: 2px;
+		}
+		.top-refresh {
+			color: var(--accent);
+		}
+		.top-refresh:disabled {
+			cursor: progress;
+			opacity: 1;
 		}
 		.topbar .brand :global(.mark) {
 			width: 30px;
@@ -266,7 +301,7 @@
 		}
 
 		.main {
-			padding: 8px 0 calc(var(--nav-h) + 32px + env(safe-area-inset-bottom, 0px));
+			padding: 4px 0 calc(var(--nav-h) + 24px + env(safe-area-inset-bottom, 0px));
 		}
 		.main :global(.wrap) {
 			padding: 0 16px;
@@ -284,6 +319,7 @@
 			padding: 0 8px env(safe-area-inset-bottom, 0px);
 			background: var(--surface);
 			border-top: 1px solid var(--line);
+			box-shadow: 0 -8px 24px -16px rgb(0 0 0 / 0.35);
 		}
 		.bottom-link {
 			display: flex;

@@ -22,6 +22,7 @@
   "col.used": "Terpakai",
   "col.limit": "Batas",
   "col.amount": "Jumlah",
+  "col.usage": "Pakai / Batas",
   "col.proj": "Proyeksi",
   "col.cpu": "CPU %",
   "col.ram": "RAM %",

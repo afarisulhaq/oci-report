@@ -176,6 +176,7 @@ EN: dict[str, str] = {
     "col.used": "Used",
     "col.limit": "Limit",
     "col.amount": "Amount",
+    "col.usage": "Used / limit",
     "col.proj": "Proj.",
     "col.cpu": "CPU %",
     "col.ram": "RAM %",
@@ -1026,7 +1027,41 @@ def render(rep: Report, fmt: str) -> str:
     return render_markdown(rep)
 
 
+SECTION_EMOJI = {
+    "cost": "💰",
+    "compute": "🖥️",
+    "a1_hours": "⏱️",
+    "storage": "💾",
+    "network": "🌐",
+    "idle": "💤",
+    "other": "🧩",
+}
+
+
+def _rv(row: Row, key: str) -> float | None:
+    v = row.values.get(key) if row.values else None
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+
+
+def _pct(row: Row) -> str:
+    """Share of the limit, using the month-end projection when the row has one."""
+    used = _rv(row, "projected")
+    used = _rv(row, "used") if used is None else used
+    limit = _rv(row, "limit")
+    if used is None or limit is None:
+        return ""
+    if limit <= 0:
+        return "—" if used <= 0 else "∞"
+    p = 100 * used / limit
+    return f"{num(p, 1 if 0 < p < 1 else 0)}%"
+
+
+def _is_meter(row: Row) -> bool:
+    return _rv(row, "used") is not None and _rv(row, "limit") is not None
+
+
 def render_telegram(rep: Report) -> str:
+    """Telegram rich message: one slim table per section, status icon in the label cell, no status column."""
     esc = html.escape
     if rep.setup_needed:
         lines = render_setup(rep, markdown=False).splitlines()
@@ -1034,21 +1069,99 @@ def render_telegram(rep: Report) -> str:
 
     icons = _icons()
     title, meta, _, *summary = _header(rep, bold=False)
-    blocks = [f"<p><b>{esc(title)}</b></p>", f"<p>{esc(meta)}</p>"]
-    blocks.extend(f"<p>{esc(line)}</p>" for line in summary)
+    blocks = [f"<p><b>{esc(title)}</b><br>{esc(meta)}</p>"]
+    if summary:
+        blocks.append(f"<p><b>{esc(summary[0])}</b></p>")
+        blocks.extend(f"<p>{esc(line)}</p>" for line in summary[1:])
+    # One table for the whole report: a bold header row per section instead of a new table each time,
+    # so the report fits roughly one phone screen.
+    rows = [f"<tr><th>Item</th><th>{esc(T('col.usage'))}</th><th>%</th></tr>"]
     for sec in rep.sections:
-        cols = sec.columns + [T("col.status")]
-        head = "".join(f"<th>{esc(col)}</th>" for col in cols)
-        rows = []
+        title = f"{SECTION_EMOJI.get(sec.id, '')} {sec.title}".strip()
+        rows.append(f"<tr><td><b>{esc(title)}</b></td><td></td><td></td></tr>")
         for row in sec.rows:
-            values = "".join(f'<td align="right">{esc(cell)}</td>' for cell in row.cells[1:])
-            rows.append(
-                f"<tr><td>{esc(row.cells[0])}</td>{values}"
-                f'<td align="center">{esc(icons[row.status])}</td></tr>'
-            )
-        blocks.append(f"<table bordered striped compact><tr>{head}</tr>{''.join(rows)}</table>")
+            label = f"{icons[row.status]} {row.cells[0].lstrip('· ')}"
+            if _is_meter(row):
+                mid, pct = f"{row.cells[1]} / {row.cells[-1]}", _pct(row)
+                if _rv(row, "projected") is not None:
+                    pct = f"{pct} ↗"
+            elif _rv(row, "amount") is not None:
+                mid, pct = f"{row.cells[1]} {rep.currency}", ""
+            else:
+                mid = "  ".join(f"{c.replace(' %', '')} {v}" for c, v in zip(sec.columns[1:], row.cells[1:]) if v)
+                pct = ""
+            rows.append(f'<tr><td>{esc(label)}</td><td align="right">{esc(mid)}</td><td align="right">{esc(pct)}</td></tr>')
+    blocks.append(f"<table striped compact>{''.join(rows)}</table>")
+    if any(_rv(r, "projected") is not None for sec in rep.sections for r in sec.rows):
+        blocks.append(f"<p><i>↗ = {esc(T('col.proj').lower())}</i></p>")
     blocks.extend(f"<p>{esc(line)}</p>" for line in _footer(rep, bold=False) if line)
     return "".join(blocks)
+
+
+def render_wa(rep: Report) -> str:
+    """WhatsApp: no tables, just WhatsApp's own markup (*bold*, _italic_, `code`, > quote)."""
+    if rep.setup_needed:
+        return render_setup(rep, markdown=False)
+    icons = _icons()
+    when = dt.datetime.fromisoformat(rep.generated_at)
+    where = [rep.region] + ([T("acct." + rep.account)] if rep.account else [])
+    out = [
+        "*OCI Always Free*",
+        f"_{fmt_date(when)} · {when:%H:%M} {rep.timezone}_",
+        f"📍 {' · '.join(where)}",
+        "",
+    ]
+    if rep.alerts:
+        out.append(f"{icons['over']} *{T('header.alerts', n=len(rep.alerts))}*")
+        out += [f"• {a}" for a in rep.alerts]
+    elif rep.errors:
+        out.append(f"{icons['error']} *{T('header.incomplete')}*")
+    else:
+        out.append(f"{icons['ok']} *{T('header.ok')}*")
+
+    for sec in rep.sections:
+        out += ["", f"{SECTION_EMOJI.get(sec.id, '▪️')} *{sec.title.upper()}*"]
+        for row in sec.rows:
+            label = row.cells[0]
+            sub = label.startswith("·")
+            label = label.lstrip("· ")
+            icon = icons[row.status]
+            if _is_meter(row):
+                pct = _pct(row)
+                line = f"{icon} {label}  *{row.cells[1]}* / {row.cells[-1]}"
+                proj = _rv(row, "projected")
+                if proj is not None:
+                    line += f"\n      _{T('col.proj').lower()} {row.cells[2]} · {pct}_"
+                elif pct:
+                    line += f"  `{pct}`"
+            elif _rv(row, "amount") is not None:
+                line = f"{icon} {label}  *{row.cells[1]}*"
+                if sub:
+                    line = "   ↳ " + line
+            else:
+                extra = "  ".join(
+                    f"{c} `{v}`" for c, v in zip(sec.columns[1:], row.cells[1:]) if v
+                )
+                line = f"{icon} {label}" + (f"\n      {extra}" if extra else "")
+            out.append(line)
+
+    order = ["info", "warn", "high", "over"]
+    notes = []
+    for sec in rep.sections:
+        flagged = [r.status for r in sec.rows if r.status in NOTEWORTHY]
+        if flagged and sec.note:
+            worst = max(flagged, key=order.index)
+            notes.append(f"> {icons[worst]} *{sec.title}*: {sec.note}")
+    if notes:
+        out += ["", "📝 *" + T("notes.title") + "*"]
+        for n in notes:
+            out += [n.replace("\n", "\n> ")]
+    if rep.errors:
+        out += [""] + [f"{icons['error']} _{e}_" for e in rep.errors]
+
+    keys = ["ok", "warn", "high", "over"] + (["info"] if any(r.status == "info" for s in rep.sections for r in s.rows) else [])
+    out += ["", "_" + "  ".join(f"{icons[k]} {T('legend.' + k)}" for k in keys) + "_"]
+    return "\n".join(out)
 
 
 # ---------------------------------------------------------------- web page
@@ -1276,7 +1389,7 @@ def deliver(rep: Report, targets: list[str], out_dir: Path | None = None) -> lis
                 send_telegram(rep)
                 print(T("deliver.telegram", chat=setting("TELEGRAM_CHAT_ID")), file=sys.stderr)
             elif name in ("wa", "whatsapp"):
-                send_wa(render_mono(rep, fenced=False))
+                send_wa(render_wa(rep))
                 print(T("deliver.wa", to=setting("WA_TO")), file=sys.stderr)
             elif name == "web":
                 print(T("deliver.web", path=write_web(rep, out_dir)), file=sys.stderr)

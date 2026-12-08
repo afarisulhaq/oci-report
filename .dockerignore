@@ -1,0 +1,14 @@
+.git
+.gitignore
+.svelte-kit
+build
+node_modules
+data
+report/__pycache__
+report/.venv
+*.log
+.env
+.env.*
+!.env.example
+Dockerfile
+docker-compose.yml

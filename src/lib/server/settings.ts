@@ -36,7 +36,9 @@ export const DEFAULTS: Settings = {
 };
 
 const upsert = db.prepare(
-	'INSERT INTO setting (key, value, secret) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+	// `secret` must follow the new value: a row created before a key became a secret (or by an
+	// older build) keeps flag 0, and the sealed blob is then read back as-is.
+	'INSERT INTO setting (key, value, secret) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, secret = excluded.secret'
 );
 
 export function getSetting<K extends keyof Settings>(key: K): Settings[K] {

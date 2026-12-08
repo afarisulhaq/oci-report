@@ -46,10 +46,26 @@
 		}
 	}
 
+	// Svelte 5 stores input values as DOM properties, so it drops the `value`/`checked` attributes
+	// after hydration. The default form.reset() SvelteKit runs on a successful action therefore
+	// blanks every field — which is why a successful channel test used to clear the chat ID and
+	// flip the toggle off until a page reload. Keep the values, and clear secrets ourselves.
 	const submit = (tag: string) => () => {
 		busy = tag;
-		return async ({ update }: { update: () => Promise<void> }) => {
-			await update();
+		return async ({
+			formData,
+			formElement,
+			update
+		}: {
+			formData: FormData;
+			formElement: HTMLFormElement;
+			update: (opts?: { reset?: boolean }) => Promise<void>;
+		}) => {
+			const isTest = formData.has('channel');
+			await update({ reset: false });
+			if (!isTest) {
+				for (const el of formElement.querySelectorAll<HTMLInputElement>('input[type=password]')) el.value = '';
+			}
 			busy = '';
 		};
 	};

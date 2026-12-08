@@ -10,8 +10,9 @@ export const REPORT_SCRIPT = process.env.REPORT_SCRIPT ?? '/opt/oci-report/oci_f
 export const PYTHON_BIN = process.env.PYTHON_BIN ?? 'python3';
 
 /**
- * Startup sanity check. The report script is a read-only mount, so a missing host folder shows up
- * as an empty directory: the app would look healthy and only fail when someone asks for a report.
+ * Startup sanity check. The script ships inside the image, so these should never fire — which is
+ * exactly why they are cheap: if a build or a volume change drops something, it says so in the log
+ * instead of failing silently on the first report.
  */
 export function preflight(): Problem[] {
 	const problems: Problem[] = [];
@@ -19,7 +20,7 @@ export function preflight(): Problem[] {
 	if (!existsSync(REPORT_SCRIPT)) {
 		problems.push({
 			code: 'report_script_missing',
-			message: `${REPORT_SCRIPT} tidak ada. Pasang script laporan di host lalu mount ke /opt/oci-report (lihat README).`
+			message: `${REPORT_SCRIPT} tidak ada di image. Image ini dibangun tanpa report/ — lihat report/README.md.`
 		});
 	} else {
 		try {

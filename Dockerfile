@@ -16,20 +16,32 @@ ENV NODE_ENV=production \
     HOST=0.0.0.0
 WORKDIR /app
 
-# Python + the OCI SDK. The report script itself is mounted at /opt/oci-report (read-only),
-# so updating it never needs a rebuild.
+# Python + the OCI SDK: the report script is the only thing that talks to OCI.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends python3 python3-venv ca-certificates tini \
  && python3 -m venv /opt/venv \
  && /opt/venv/bin/pip install --no-cache-dir --quiet --upgrade pip \
- && /opt/venv/bin/pip install --no-cache-dir --quiet 'oci>=2.130,<3' \
  && rm -rf /var/lib/apt/lists/*
+
+# Vendored from pgen0x/hermes-oci-free-tier-report (see report/README.md).
+COPY report/requirements.txt /opt/oci-report/requirements.txt
+RUN /opt/venv/bin/pip install --no-cache-dir --quiet -r /opt/oci-report/requirements.txt
 
 COPY --from=build /app/build ./build
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/package.json ./package.json
 
-RUN mkdir -p /data /opt/oci-report && chown -R bun:bun /data /app
+COPY report/oci_free_tier_report.py /opt/oci-report/oci_free_tier_report.py
+COPY report/locales /opt/oci-report/locales
+
+# Fails the build instead of the first report if a locale drifts from the script's key set.
+RUN /opt/venv/bin/python /opt/oci-report/oci_free_tier_report.py --version \
+ && for f in /opt/oci-report/locales/*.json; do \
+      code="$(basename "$f" .json)"; \
+      /opt/venv/bin/python /opt/oci-report/oci_free_tier_report.py --check-locale "$code" >/dev/null || exit 1; \
+    done
+
+RUN mkdir -p /data && chown -R bun:bun /data /app /opt/oci-report
 USER bun
 EXPOSE 3000
 ENTRYPOINT ["/usr/bin/tini", "--"]

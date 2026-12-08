@@ -19,8 +19,6 @@ services:
       PYTHON_BIN: /opt/venv/bin/python
     volumes:
       - appdata:/data
-      # The report script from the other repo: read-only, so `skills update` is enough to upgrade it.
-      - ${REPORT_DIR:-/opt/oci-report}:/opt/oci-report:ro
     read_only: true
     tmpfs:
       - /tmp

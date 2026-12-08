@@ -15,6 +15,8 @@ export interface RunResult {
 	ok: boolean;
 	exitCode: number;
 	stderr: string;
+	/** One-line reason when the run failed; null on success. */
+	error: string | null;
 	durationMs: number;
 	report: ReportData | null;
 }
@@ -40,7 +42,15 @@ function execute(trigger: string, only?: string[]): Promise<RunResult> {
 			db.prepare('INSERT INTO run (started_at, channels, error) VALUES (?, ?, ?)')
 				.run(new Date().toISOString(), trigger, message).lastInsertRowid
 		);
-		return Promise.resolve({ id: runId, ok: false, exitCode: 127, stderr: message, durationMs: 0, report: null });
+		return Promise.resolve({
+			id: runId,
+			ok: false,
+			exitCode: 127,
+			stderr: message,
+			error: message,
+			durationMs: 0,
+			report: null
+		});
 	}
 	const list = only && only.length ? only : channels();
 	const started = Date.now();
@@ -65,10 +75,12 @@ function execute(trigger: string, only?: string[]): Promise<RunResult> {
 				try {
 					report = JSON.parse(readFileSync(snapshot, 'utf8')) as ReportData;
 				} catch (e) {
-					error = `report.json is not valid JSON: ${(e as Error).message}`;
+					error = `report.json tidak bisa dibaca: ${(e as Error).message}`;
 				}
 			}
 			const ok = exitCode === 0 && report !== null;
+			// Keep the reason we already know (timeout, bad JSON) instead of digging through stderr.
+			const reason = ok ? null : (error ?? stderr.split('\n').filter(Boolean).pop() ?? `exit ${exitCode}`);
 			db.prepare(
 				`UPDATE run SET finished_at = ?, ok = ?, exit_code = ?, duration_ms = ?, error = ?, stderr = ?, report_json = ?
 				 WHERE id = ?`
@@ -77,13 +89,13 @@ function execute(trigger: string, only?: string[]): Promise<RunResult> {
 				ok ? 1 : 0,
 				exitCode,
 				durationMs,
-				ok ? null : (error ?? stderr.split('\n').filter(Boolean).pop() ?? `exit ${exitCode}`),
+				reason,
 				stderr,
 				report ? JSON.stringify(report) : null,
 				runId
 			);
 			prune();
-			done({ id: runId, ok, exitCode, stderr, durationMs, report });
+			done({ id: runId, ok, exitCode, stderr, error: reason, durationMs, report });
 		};
 
 		let child;
@@ -94,20 +106,20 @@ function execute(trigger: string, only?: string[]): Promise<RunResult> {
 				stdio: ['ignore', 'pipe', 'pipe']
 			});
 		} catch (e) {
-			finish(127, `cannot start ${PYTHON}: ${(e as Error).message}`);
+			finish(127, `tidak bisa menjalankan ${PYTHON}: ${(e as Error).message}`);
 			return;
 		}
 
 		const timer = setTimeout(() => {
 			child.kill('SIGKILL');
-			finish(124, `timed out after ${Math.round(TIMEOUT_MS / 1000)}s`);
+			finish(124, `melewati batas waktu ${Math.round(TIMEOUT_MS / 1000)} detik`);
 		}, TIMEOUT_MS);
 
 		child.stdout.on('data', (b) => stderrChunks.push(b.toString()));
 		child.stderr.on('data', (b) => stderrChunks.push(b.toString()));
 		child.on('error', (e) => {
 			clearTimeout(timer);
-			finish(127, `cannot start ${PYTHON}: ${e.message}`);
+			finish(127, `tidak bisa menjalankan ${PYTHON}: ${e.message}`);
 		});
 		child.on('close', (code) => {
 			clearTimeout(timer);

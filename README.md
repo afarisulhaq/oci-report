@@ -4,9 +4,11 @@ Dashboard web untuk laporan **Oracle Cloud Always Free**. Tampilan dari `oci_fre
 ditambah login, riwayat, dan pengaturan kanal notifikasi (Telegram + WhatsApp gateway) yang bisa diubah
 tanpa menyentuh file konfigurasi.
 
-Repo ini hanya berisi UI-nya. Script Python-nya milik repo lain
-([`hermes-oci-free-tier-report`](https://github.com/pgen0x/hermes-oci-free-tier-report)) dan di-mount
-read-only ke container, jadi memperbarui script tidak perlu rebuild image.
+Repo ini **berdiri sendiri**: script Python-nya (dari
+[`hermes-oci-free-tier-report`](https://github.com/pgen0x/hermes-oci-free-tier-report), MIT) sudah
+disalin ke `report/` dan ikut ke dalam image. Satu `git clone`, satu `docker compose up` — tidak ada
+checkout kedua, tidak ada mount yang harus ada lebih dulu. Lihat `report/README.md` untuk asal-usul
+dan cara memperbaruinya.
 
 ## Isi
 
@@ -23,14 +25,7 @@ read-only ke container, jadi memperbarui script tidak perlu rebuild image.
    membaca resource tenancy). Ini yang dipakai script Python; dashboard tidak menyimpan kredensial OCI.
 2. Docker + Docker Compose.
 3. Caddy yang sudah jalan di network Docker bernama **`web`** (dipakai bersama container lain).
-4. Script laporan sudah terpasang di VM:
-
-   ```bash
-   bash <skill dir>/install-standalone.sh --dir /opt/oci-report --no-timer --skip-check
-   ```
-
-   `--no-timer` penting: jangan dobel dengan scheduler app. Cek isi `/opt/oci-report/`:
-   `oci_free_tier_report.py`, `locales/`, `oci_free_tier_report.conf`.
+4. Tidak ada. Script laporan sudah ada di dalam image (`report/`).
 
 ## Pasang
 
@@ -49,7 +44,7 @@ kurang, dan `curl localhost:3000/api/healthz` (di dalam container) menampilkan d
 
 | Kode | Artinya |
 | --- | --- |
-| `report_script_missing` | `/opt/oci-report` kosong — script belum dipasang di host, atau `REPORT_DIR` salah. |
+| `report_script_missing` | Image dibangun tanpa `report/` — jalankan `./sync-report.sh` lalu build ulang. |
 | `locales_missing` | Script ada tapi folder `locales/` tidak ikut. Laporan jalan, hanya bahasa Inggris. |
 | `settings_key_missing` | `SETTINGS_KEY` kosong. Token dienkripsi pakai kunci acak yang hilang bersama volume. |
 | `origin_missing` | `ORIGIN` kosong — login passkey akan gagal. |
@@ -98,8 +93,7 @@ Tidak ada port yang di-publish ke host: satu-satunya jalan masuk adalah lewat Ca
 | `ORIGIN` | `https://oci.afhaq.com` | Origin publik. Dipakai untuk cookie `Secure` dan verifikasi WebAuthn. **Harus** sama dengan URL di browser, kalau tidak login passkey gagal. |
 | `SETTINGS_KEY` | — | 32 byte base64. Kunci enkripsi token Telegram/WA di database. Kalau hilang, token harus diisi ulang. |
 | `DATA_DIR` | `/data` | Volume: SQLite, snapshot laporan. |
-| `REPORT_DIR` | `/opt/oci-report` | Folder script Python di host (mount read-only). |
-| `REPORT_SCRIPT` | `/opt/oci-report/oci_free_tier_report.py` | Path script **di dalam** container. |
+| `REPORT_SCRIPT` | `/opt/oci-report/oci_free_tier_report.py` | Path script di dalam image. |
 | `PYTHON_BIN` | `/opt/venv/bin/python` | Python dengan SDK `oci`. |
 | `REPORT_TIMEOUT_MS` | `180000` | Batas waktu satu eksekusi; lewat itu proses dimatikan. |
 | `DEFAULT_TZ` | `Asia/Jakarta` | Zona waktu awal sebelum diubah di UI. |
@@ -136,3 +130,15 @@ bun run build && bun run start
 
 Untuk mengembangkan tanpa instance OCI, arahkan `REPORT_SCRIPT` ke script tiruan yang menulis
 `report.json` ke folder `--out`.
+
+Memperbarui script laporan (dari checkout repo asalnya):
+
+```bash
+./sync-report.sh                      # default: ../hermes-oci-free-tier-report
+./sync-report.sh /path/ke/checkout    # atau path lain
+./sync-report.sh --check              # hanya bandingkan versi
+docker compose up -d --build
+```
+
+Build image memverifikasi versi script dan menjalankan `--check-locale` untuk setiap locale, jadi
+locale yang tidak sinkron menggagalkan build, bukan laporan pertama.

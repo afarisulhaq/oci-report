@@ -26,7 +26,7 @@ export const actions: Actions = {
 			ok: result.ok,
 			message: result.ok
 				? `Laporan diperbarui dalam ${(result.durationMs / 1000).toFixed(1)} detik.`
-				: `Gagal (exit ${result.exitCode}): ${result.stderr.split('\n').filter(Boolean).pop() ?? 'tidak ada detail'}`
+				: `Gagal (exit ${result.exitCode}): ${result.error ?? 'tidak ada detail'}`
 		};
 	}
 };

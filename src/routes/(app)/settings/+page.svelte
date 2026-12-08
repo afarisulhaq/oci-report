@@ -142,8 +142,9 @@
 			</div>
 		</div>
 		<button class="btn btn-tonal" type="submit" formaction="?/test" name="channel" value="telegram" disabled={busy !== ''}>
-			Kirim pesan uji ke Telegram
+			{busy === 'save' ? 'Mengirim…' : 'Kirim pesan uji ke Telegram'}
 		</button>
+		<p class="hint">Dikirim langsung ke Bot API memakai nilai di atas — tidak perlu Simpan dulu, dan tidak menunggu laporan OCI.</p>
 	</section>
 
 	<section class="card pad">
@@ -185,6 +186,7 @@
 		<button class="btn btn-tonal" type="submit" formaction="?/test" name="channel" value="wa" disabled={busy !== ''}>
 			Kirim pesan uji ke WhatsApp
 		</button>
+		<p class="hint">Dikirim langsung ke gateway memakai nilai di atas — tidak perlu Simpan dulu.</p>
 	</section>
 
 	<div class="savebar">

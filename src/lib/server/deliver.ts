@@ -1,0 +1,158 @@
+import { getSetting } from './settings';
+
+/**
+ * Channel tests. Deliberately independent of the report script: a test used to run the whole OCI
+ * collection first, so any collector failure reported itself as "Telegram failed" and typing a new
+ * chat ID did nothing until the form was saved.
+ */
+
+const TIMEOUT_MS = 15_000;
+
+export interface TestOutcome {
+	ok: boolean;
+	message: string;
+}
+
+const tgApi = () => (process.env.TELEGRAM_API ?? 'https://api.telegram.org').replace(/\/+$/, '');
+
+const reason = (e: unknown) => {
+	if (e instanceof Error) {
+		if (e.name === 'TimeoutError') return `tidak ada jawaban dalam ${TIMEOUT_MS / 1000} detik`;
+		return e.message;
+	}
+	return String(e);
+};
+
+interface TgReply {
+	status: number;
+	ok: boolean;
+	description: string;
+	result?: Record<string, unknown>;
+}
+
+async function tg(token: string, method: string, body?: unknown): Promise<TgReply> {
+	const res = await fetch(`${tgApi()}/bot${token}/${method}`, {
+		method: body === undefined ? 'GET' : 'POST',
+		headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+		body: body === undefined ? undefined : JSON.stringify(body),
+		signal: AbortSignal.timeout(TIMEOUT_MS)
+	});
+	const text = await res.text();
+	let parsed: { ok?: boolean; description?: string; result?: Record<string, unknown> } | null = null;
+	try {
+		parsed = JSON.parse(text);
+	} catch {
+		// Telegram answers JSON; anything else is a proxy or a wrong base URL.
+	}
+	return {
+		status: res.status,
+		ok: res.ok && parsed?.ok === true,
+		description: parsed?.description ?? text.slice(0, 200),
+		result: parsed?.result
+	};
+}
+
+function tgError(r: TgReply, chat: string): string {
+	const d = r.description.toLowerCase();
+	if (r.status === 401 || d.includes('unauthorized')) {
+		return 'Token ditolak Telegram (401 Unauthorized). Salin ulang token dari @BotFather.';
+	}
+	if (d.includes('chat not found')) {
+		return `Chat ID "${chat}" tidak ditemukan. Untuk grup pakai ID berawalan -100…, dan pastikan bot sudah jadi anggota grup.`;
+	}
+	if (d.includes('bot was blocked') || d.includes('bot is not a member') || d.includes('not enough rights')) {
+		return 'Bot tidak punya akses ke chat itu. Undang bot ke grup (atau /start dulu di chat pribadi) lalu coba lagi.';
+	}
+	if (d.includes('chat_id is empty')) return 'Chat ID kosong.';
+	return `Telegram menolak (HTTP ${r.status}): ${r.description}`;
+}
+
+export async function testTelegram(token: string, chat: string): Promise<TestOutcome> {
+	const t = token.trim();
+	const c = chat.trim();
+	if (!t) return { ok: false, message: 'Bot token belum diisi.' };
+	if (!/^\d+:[A-Za-z0-9_-]{20,}$/.test(t)) {
+		return { ok: false, message: 'Bot token tidak berbentuk 123456:ABC-DEF… — salin ulang dari @BotFather.' };
+	}
+	if (!c) return { ok: false, message: 'Chat ID belum diisi.' };
+
+	let me: TgReply;
+	try {
+		me = await tg(t, 'getMe');
+	} catch (e) {
+		return { ok: false, message: `Tidak bisa menghubungi api.telegram.org: ${reason(e)}` };
+	}
+	if (!me.ok) return { ok: false, message: tgError(me, c) };
+
+	const bot = typeof me.result?.username === 'string' ? `@${me.result.username}` : 'bot ini';
+	const when = new Intl.DateTimeFormat('id-ID', {
+		dateStyle: 'medium',
+		timeStyle: 'short',
+		timeZone: getSetting('timezone')
+	}).format(new Date());
+
+	try {
+		const sent = await tg(t, 'sendMessage', {
+			chat_id: c,
+			text: `<b>OCI Free Tier</b>\nPesan uji dari dashboard.\n${when}\n\nKalau ini masuk, token dan chat ID sudah benar.`,
+			parse_mode: 'HTML',
+			disable_web_page_preview: true
+		});
+		if (!sent.ok) return { ok: false, message: tgError(sent, c) };
+	} catch (e) {
+		return { ok: false, message: `Gagal mengirim: ${reason(e)}` };
+	}
+	return { ok: true, message: `Pesan uji terkirim lewat ${bot} ke chat ${c}.` };
+}
+
+export interface WaOptions {
+	url: string;
+	token: string;
+	to: string;
+	device: string;
+}
+
+export async function testWa(o: WaOptions): Promise<TestOutcome> {
+	const url = o.url.trim().replace(/\/+$/, '');
+	const token = o.token.trim();
+	const to = o.to.trim();
+	const device = o.device.trim();
+	if (!token) return { ok: false, message: 'API key gateway belum diisi.' };
+	if (!to) return { ok: false, message: 'Nomor tujuan belum diisi.' };
+	if (!/^https?:\/\/[\w.-]+/.test(url)) return { ok: false, message: 'URL gateway harus diawali https://' };
+
+	const when = new Intl.DateTimeFormat('id-ID', {
+		dateStyle: 'medium',
+		timeStyle: 'short',
+		timeZone: getSetting('timezone')
+	}).format(new Date());
+	const headers: Record<string, string> = {
+		'content-type': 'application/json',
+		authorization: `Bearer ${token}`
+	};
+	if (device) headers['x-device-id'] = device;
+
+	try {
+		const res = await fetch(`${url}/send/message`, {
+			method: 'POST',
+			headers,
+			body: JSON.stringify({
+				phone: to,
+				message: `OCI Free Tier — pesan uji dari dashboard.\n${when}\n\nKalau ini masuk, API key dan nomor sudah benar.`,
+				is_forwarded: false,
+				allow_reshare: false
+			}),
+			signal: AbortSignal.timeout(TIMEOUT_MS)
+		});
+		const body = await res.text();
+		if (res.status === 401 || res.status === 403) {
+			return { ok: false, message: `Gateway menolak API key (HTTP ${res.status}): ${body.slice(0, 160)}` };
+		}
+		if (res.status >= 300) {
+			return { ok: false, message: `Gateway gagal (HTTP ${res.status}): ${body.slice(0, 160)}` };
+		}
+	} catch (e) {
+		return { ok: false, message: `Tidak bisa menghubungi gateway: ${reason(e)}` };
+	}
+	return { ok: true, message: `Pesan uji terkirim ke ${to}.` };
+}

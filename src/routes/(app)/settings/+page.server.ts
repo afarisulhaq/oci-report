@@ -4,7 +4,7 @@ import { getSetting, publicSettings, setSetting } from '$lib/server/settings';
 import { isValidCron } from '$lib/cron';
 import { hashPassword, endAllSessions, getUser } from '$lib/server/auth';
 import { passkeys, removePasskey } from '$lib/server/webauthn';
-import { isRunning, runReport } from '$lib/server/report';
+import { testTelegram, testWa } from '$lib/server/deliver';
 
 const TZ_OK = (tz: string) => {
 	try {
@@ -64,16 +64,32 @@ export const actions: Actions = {
 		return { saved: true, message: 'Pengaturan disimpan.' };
 	},
 
+	/** Channel test: talks to Telegram/the gateway directly, using the values as typed. No report run. */
 	test: async ({ request }) => {
 		const f = await request.formData();
 		const channel = String(f.get('channel') ?? '');
-		if (isRunning()) return fail(429, { error: 'Laporan sedang dibuat, tunggu sebentar.' });
-		const result = await runReport('test', channel === 'web' ? ['web'] : [channel]);
-		return result.ok
-			? { saved: true, message: `Uji kirim ke ${channel} berhasil.` }
-			: fail(502, {
-					error: `Uji kirim ke ${channel} gagal: ${result.stderr.split('\n').filter(Boolean).pop() ?? `exit ${result.exitCode}`}`
-				});
+		// The password fields are blank unless the user typed a replacement, so fall back to storage.
+		const field = (k: string, stored: string) => String(f.get(k) ?? '').trim() || stored;
+
+		if (channel === 'telegram') {
+			const outcome = await testTelegram(
+				field('telegram_bot_token', getSetting('telegram_bot_token')),
+				field('telegram_chat_id', getSetting('telegram_chat_id'))
+			);
+			return outcome.ok ? { saved: true, message: outcome.message } : fail(502, { error: outcome.message });
+		}
+
+		if (channel === 'wa' || channel === 'whatsapp') {
+			const outcome = await testWa({
+				url: field('wa_gateway_url', getSetting('wa_gateway_url')),
+				token: field('wa_gateway_token', getSetting('wa_gateway_token')),
+				to: field('wa_to', getSetting('wa_to')),
+				device: field('wa_device_id', getSetting('wa_device_id'))
+			});
+			return outcome.ok ? { saved: true, message: outcome.message } : fail(502, { error: outcome.message });
+		}
+
+		return fail(400, { error: `Channel tidak dikenal: ${channel || '(kosong)'}` });
 	},
 
 	password: async ({ request }) => {

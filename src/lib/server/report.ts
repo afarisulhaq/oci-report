@@ -3,12 +3,11 @@ import { mkdirSync, readFileSync, existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { db } from './db';
 import { channels, getSetting, reportEnv } from './settings';
+import { REPORT_SCRIPT as SCRIPT, PYTHON_BIN as PYTHON } from './preflight';
 import type { ReportData, RunSummary } from '$lib/types';
 
 const DATA_DIR = resolve(process.env.DATA_DIR ?? './data');
 export const SNAPSHOT_DIR = resolve(DATA_DIR, 'snapshot');
-const SCRIPT = process.env.REPORT_SCRIPT ?? '/opt/oci-report/oci_free_tier_report.py';
-const PYTHON = process.env.PYTHON_BIN ?? 'python3';
 const TIMEOUT_MS = Number(process.env.REPORT_TIMEOUT_MS ?? 180_000);
 
 export interface RunResult {
@@ -35,6 +34,14 @@ export function runReport(trigger: string, only?: string[]): Promise<RunResult> 
 
 function execute(trigger: string, only?: string[]): Promise<RunResult> {
 	mkdirSync(SNAPSHOT_DIR, { recursive: true });
+	if (!existsSync(SCRIPT)) {
+		const message = `script laporan tidak ditemukan: ${SCRIPT}`;
+		const runId = Number(
+			db.prepare('INSERT INTO run (started_at, channels, error) VALUES (?, ?, ?)')
+				.run(new Date().toISOString(), trigger, message).lastInsertRowid
+		);
+		return Promise.resolve({ id: runId, ok: false, exitCode: 127, stderr: message, durationMs: 0, report: null });
+	}
 	const list = only && only.length ? only : channels();
 	const started = Date.now();
 	const stderrChunks: string[] = [];

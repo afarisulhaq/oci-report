@@ -2,7 +2,9 @@ import type { Handle } from '@sveltejs/kit';
 import { redirect } from '@sveltejs/kit';
 import { SESSION_COOKIE, sessionUser, throttle } from '$lib/server/auth';
 import { startScheduler } from '$lib/server/scheduler';
+import { logPreflight } from '$lib/server/preflight';
 
+logPreflight();
 startScheduler();
 
 const PUBLIC = new Set(['/login', '/api/healthz', '/manifest.webmanifest', '/favicon.svg']);

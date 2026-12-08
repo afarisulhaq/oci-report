@@ -1,54 +1,58 @@
 :root {
-	--bg: #fbfbfc;
+	--bg: #eef1f5;
 	--surface: #ffffff;
-	--sunk: #f4f5f7;
-	--ink: #14161a;
-	--ink-2: #3d424b;
-	--muted: #6b7280;
-	--line: #e4e6ea;
-	--line-2: #eef0f3;
-	--accent: #c8551a;
+	--sunk: #f5f7fa;
+	--ink: #131a2a;
+	--ink-2: #3a4357;
+	--muted: #667085;
+	--line: #dde2ea;
+	--line-2: #ebeef3;
+	--accent: #2f5bea;
 	--accent-ink: #ffffff;
-	--focus: #1d4ed8;
-	--ok: #17793c;
-	--warn: #8a6a00;
-	--high: #a35100;
-	--over: #b3261e;
-	--info: #5b6270;
-	--ok-bg: #e8f5ec;
-	--warn-bg: #fbf3d9;
-	--high-bg: #fdeee0;
-	--over-bg: #fbe9e7;
-	--info-bg: #eef0f3;
-	--radius: 8px;
+	--accent-soft: #e3eafd;
+	--focus: #2f5bea;
+	--ok: #14804a;
+	--warn: #9a6b00;
+	--high: #b45309;
+	--over: #c0262d;
+	--info: #5b6476;
+	--ok-bg: #e4f4ea;
+	--warn-bg: #fbf1d6;
+	--high-bg: #fdebdc;
+	--over-bg: #fce8e8;
+	--info-bg: #edf0f4;
+	--radius: 10px;
+	--radius-lg: 16px;
+	--nav-h: 72px;
 	--mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
-	--sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+	--sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
 	color-scheme: light;
 }
 
 @media (prefers-color-scheme: dark) {
 	:root {
-		--bg: #0b0c0e;
-		--surface: #131518;
-		--sunk: #101215;
-		--ink: #e9eaec;
-		--ink-2: #c3c7cd;
-		--muted: #8b919b;
-		--line: #24272c;
-		--line-2: #1b1e22;
-		--accent: #ff8a3d;
-		--accent-ink: #16100a;
-		--focus: #8ab4ff;
-		--ok: #4fc06a;
-		--warn: #e0b33a;
-		--high: #f18d3d;
-		--over: #ff6f61;
-		--info: #9aa0aa;
-		--ok-bg: #17281c;
-		--warn-bg: #2a2411;
-		--high-bg: #2c1d10;
-		--over-bg: #2c1614;
-		--info-bg: #1c1f24;
+		--bg: #0b111c;
+		--surface: #131b2a;
+		--sunk: #0f1623;
+		--ink: #e8ecf4;
+		--ink-2: #c2c9d6;
+		--muted: #8792a6;
+		--line: #222c3d;
+		--line-2: #1a2232;
+		--accent: #8aa6ff;
+		--accent-ink: #0b1330;
+		--accent-soft: #1c2748;
+		--focus: #8aa6ff;
+		--ok: #4cc27a;
+		--warn: #e3b341;
+		--high: #f0954a;
+		--over: #ff6b6b;
+		--info: #9aa3b5;
+		--ok-bg: #12291d;
+		--warn-bg: #2a2412;
+		--high-bg: #2d1e12;
+		--over-bg: #2e1618;
+		--info-bg: #1a2232;
 		color-scheme: dark;
 	}
 }
@@ -61,6 +65,7 @@
 
 html {
 	-webkit-text-size-adjust: 100%;
+	-webkit-tap-highlight-color: transparent;
 }
 
 body {
@@ -76,21 +81,19 @@ h1,
 h2,
 h3 {
 	margin: 0;
-	font-weight: 600;
-	letter-spacing: -0.011em;
+	font-weight: 650;
+	letter-spacing: -0.015em;
 }
 
 h1 {
-	font-size: 20px;
-	line-height: 1.3;
+	font-size: 26px;
+	line-height: 1.2;
 }
 
 h2 {
-	font-size: 13px;
-	text-transform: uppercase;
-	letter-spacing: 0.075em;
-	color: var(--muted);
-	font-weight: 600;
+	font-size: 16px;
+	line-height: 1.3;
+	color: var(--ink);
 }
 
 p {
@@ -110,7 +113,7 @@ a:hover {
 :focus-visible {
 	outline: 2px solid var(--focus);
 	outline-offset: 2px;
-	border-radius: 3px;
+	border-radius: 4px;
 }
 
 .num {
@@ -127,45 +130,63 @@ a:hover {
 }
 
 .wrap {
-	max-width: 1060px;
+	max-width: 1080px;
 	margin: 0 auto;
 	padding: 0 20px;
+}
+
+.page-head {
+	margin-bottom: 22px;
+}
+
+.page-head p {
+	margin-top: 6px;
+	color: var(--muted);
+	font-size: 14px;
+	max-width: 62ch;
 }
 
 /* ---------------------------------------------------------------- controls */
 .btn {
 	display: inline-flex;
 	align-items: center;
-	gap: 7px;
-	min-height: 38px;
-	padding: 0 15px;
+	justify-content: center;
+	gap: 8px;
+	min-height: 40px;
+	padding: 0 16px;
 	border: 1px solid var(--line);
-	border-radius: var(--radius);
+	border-radius: 999px;
 	background: var(--surface);
 	color: var(--ink);
 	font: inherit;
 	font-size: 14px;
-	font-weight: 500;
+	font-weight: 550;
 	cursor: pointer;
 	transition:
 		transform 120ms ease,
-		background-color 120ms ease,
-		border-color 120ms ease;
+		background-color 140ms ease,
+		border-color 140ms ease;
 }
 
 .btn:hover {
 	background: var(--sunk);
-	border-color: color-mix(in oklab, var(--line) 60%, var(--ink) 15%);
+	border-color: color-mix(in oklab, var(--line) 60%, var(--ink) 18%);
 }
 
 .btn:active {
-	transform: translateY(1px);
+	transform: scale(0.98);
 }
 
 .btn:disabled {
 	opacity: 0.55;
 	cursor: not-allowed;
 	transform: none;
+}
+
+.btn svg {
+	width: 18px;
+	height: 18px;
+	flex: none;
 }
 
 .btn-primary {
@@ -180,6 +201,17 @@ a:hover {
 	border-color: transparent;
 }
 
+.btn-tonal {
+	background: var(--accent-soft);
+	border-color: transparent;
+	color: var(--accent);
+}
+
+.btn-tonal:hover {
+	background: color-mix(in oklab, var(--accent-soft) 80%, var(--accent));
+	border-color: transparent;
+}
+
 .btn-ghost {
 	background: transparent;
 	border-color: transparent;
@@ -189,43 +221,81 @@ a:hover {
 .btn-ghost:hover {
 	background: var(--sunk);
 	color: var(--ink);
+	border-color: transparent;
+}
+
+.icon-btn {
+	display: inline-grid;
+	place-items: center;
+	width: 42px;
+	height: 42px;
+	padding: 0;
+	border: 0;
+	border-radius: 50%;
+	background: transparent;
+	color: var(--muted);
+	cursor: pointer;
+}
+
+.icon-btn:hover {
+	background: var(--sunk);
+	color: var(--ink);
+}
+
+.icon-btn svg {
+	width: 21px;
+	height: 21px;
+}
+
+.spin {
+	animation: spin 900ms linear infinite;
+}
+
+@keyframes spin {
+	to {
+		transform: rotate(360deg);
+	}
 }
 
 label {
 	display: block;
 	font-size: 13px;
-	font-weight: 500;
+	font-weight: 550;
 	color: var(--ink-2);
-	margin-bottom: 5px;
+	margin-bottom: 6px;
 }
 
 input:not([type="checkbox"]):not([type="radio"]):not([type="hidden"]):not([type="submit"]):not([type="button"]),
 select {
 	width: 100%;
-	min-height: 40px;
-	padding: 8px 11px;
+	min-height: 44px;
+	padding: 9px 13px;
 	border: 1px solid var(--line);
 	border-radius: var(--radius);
-	background: var(--surface);
+	background: var(--sunk);
 	color: var(--ink);
 	font: inherit;
-	font-size: 14px;
+	font-size: 15px;
+	transition:
+		border-color 140ms ease,
+		background-color 140ms ease;
 }
 
 input:hover,
 select:hover {
-	border-color: color-mix(in oklab, var(--line) 60%, var(--ink) 15%);
+	border-color: color-mix(in oklab, var(--line) 55%, var(--ink) 20%);
 }
 
 input:focus-visible,
 select:focus-visible {
 	outline: 2px solid var(--focus);
-	outline-offset: 1px;
+	outline-offset: 0;
 	border-color: transparent;
+	background: var(--surface);
 }
 
 .hint {
-	margin-top: 5px;
+	margin-top: 6px;
 	font-size: 12.5px;
 	color: var(--muted);
 	line-height: 1.45;
@@ -238,49 +308,59 @@ select:focus-visible {
 .switch {
 	display: flex;
 	align-items: center;
-	gap: 10px;
+	gap: 12px;
 	font-size: 14px;
 	font-weight: 500;
 	color: var(--ink);
 	cursor: pointer;
 	margin: 0;
-	/* Whole row is the tap target, not just the 22px pill. */
 	min-height: 44px;
 	padding: 4px 0;
 }
 
 .switch input {
 	appearance: none;
-	width: 38px;
-	height: 22px;
+	width: 46px;
+	height: 28px;
 	border-radius: 999px;
 	background: var(--line);
+	border: 2px solid color-mix(in oklab, var(--line) 50%, var(--muted));
 	position: relative;
 	cursor: pointer;
 	flex: none;
-	transition: background-color 150ms ease;
+	transition:
+		background-color 160ms ease,
+		border-color 160ms ease;
 	margin: 0;
 }
 
 .switch input::after {
 	content: "";
 	position: absolute;
-	top: 3px;
-	left: 3px;
-	width: 16px;
-	height: 16px;
+	top: 50%;
+	left: 4px;
+	width: 14px;
+	height: 14px;
 	border-radius: 50%;
-	background: var(--surface);
-	box-shadow: 0 1px 2px rgb(0 0 0 / 0.25);
-	transition: transform 150ms ease;
+	background: color-mix(in oklab, var(--line) 30%, var(--muted));
+	transform: translateY(-50%);
+	transition:
+		transform 160ms ease,
+		width 160ms ease,
+		height 160ms ease,
+		background-color 160ms ease;
 }
 
 .switch input:checked {
 	background: var(--accent);
+	border-color: var(--accent);
 }
 
 .switch input:checked::after {
-	transform: translateX(16px);
+	width: 20px;
+	height: 20px;
+	background: var(--accent-ink);
+	transform: translate(16px, -50%);
 }
 
 .switch input:focus-visible {
@@ -292,7 +372,7 @@ select:focus-visible {
 .card {
 	background: var(--surface);
 	border: 1px solid var(--line);
-	border-radius: 10px;
+	border-radius: var(--radius-lg);
 }
 
 .hr {
@@ -306,33 +386,34 @@ select:focus-visible {
 	display: flex;
 	gap: 11px;
 	align-items: flex-start;
-	padding: 12px 14px;
-	border-radius: 10px;
+	padding: 12px 16px;
+	border-radius: 12px;
 	border: 1px solid var(--line);
 	background: var(--surface);
 	font-size: 14px;
+	margin-bottom: 16px;
 }
 
 .banner.is-over {
-	border-color: color-mix(in oklab, var(--over) 40%, var(--line));
+	border-color: transparent;
 	background: var(--over-bg);
 	color: var(--over);
 }
 
 .banner.is-high {
-	border-color: color-mix(in oklab, var(--high) 40%, var(--line));
+	border-color: transparent;
 	background: var(--high-bg);
 	color: var(--high);
 }
 
 .banner.is-warn {
-	border-color: color-mix(in oklab, var(--warn) 40%, var(--line));
+	border-color: transparent;
 	background: var(--warn-bg);
 	color: var(--warn);
 }
 
 .banner.is-ok {
-	border-color: color-mix(in oklab, var(--ok) 35%, var(--line));
+	border-color: transparent;
 	background: var(--ok-bg);
 	color: var(--ok);
 }
@@ -341,35 +422,21 @@ select:focus-visible {
 	font-weight: 600;
 }
 
-.banner ul {
-	margin: 6px 0 0;
-	padding-left: 18px;
-}
-
-.banner li + li {
-	margin-top: 3px;
-}
-
 /* ---------------------------------------------------------------- tables */
 .tw {
 	overflow-x: auto;
 	-webkit-overflow-scrolling: touch;
-	border-radius: 10px;
 }
 
 table {
 	width: 100%;
 	border-collapse: collapse;
-	background: var(--surface);
-	border: 1px solid var(--line);
-	border-radius: 10px;
-	overflow: hidden;
 	font-size: 14px;
 }
 
 th,
 td {
-	padding: 9px 12px;
+	padding: 11px 18px;
 	text-align: left;
 	border-top: 1px solid var(--line-2);
 	vertical-align: baseline;
@@ -379,10 +446,8 @@ thead th {
 	border-top: 0;
 	background: var(--sunk);
 	color: var(--muted);
-	font-size: 11px;
-	font-weight: 600;
-	text-transform: uppercase;
-	letter-spacing: 0.06em;
+	font-size: 12.5px;
+	font-weight: 550;
 	white-space: nowrap;
 }
 
@@ -392,7 +457,7 @@ tbody tr:first-child td {
 }
 
 tbody th {
-	font-weight: 500;
+	font-weight: 550;
 	color: var(--ink);
 }
 
@@ -403,36 +468,106 @@ th.n {
 	white-space: nowrap;
 }
 
-td.st {
+td.st,
+th.st {
 	width: 1%;
 	text-align: right;
 	white-space: nowrap;
 }
 
+tbody tr {
+	transition: background-color 120ms ease;
+}
+
 tbody tr:hover {
-	background: color-mix(in oklab, var(--sunk) 60%, transparent);
+	background: color-mix(in oklab, var(--sunk) 70%, transparent);
+}
+
+/* Phone: every row becomes a small stacked card. Cells label themselves
+   from data-label so wide tables never need sideways scrolling. */
+@media (max-width: 640px) {
+	table.stack,
+	table.stack tbody,
+	table.stack tr,
+	table.stack th,
+	table.stack td {
+		display: block;
+	}
+	table.stack thead {
+		display: none;
+	}
+	table.stack tbody tr {
+		display: grid;
+		grid-template-columns: 1fr auto;
+		gap: 4px 12px;
+		padding: 14px 16px;
+		border-top: 1px solid var(--line-2);
+	}
+	table.stack tbody tr:first-child {
+		border-top: 0;
+	}
+	table.stack tbody tr:hover {
+		background: none;
+	}
+	table.stack th,
+	table.stack td {
+		padding: 0;
+		border: 0;
+		text-align: left;
+		white-space: normal;
+	}
+	table.stack tbody th,
+	table.stack td.lead {
+		grid-column: 1;
+		grid-row: 1;
+		font-size: 15px;
+	}
+	table.stack td.st {
+		grid-column: 2;
+		grid-row: 1;
+		width: auto;
+		align-self: center;
+	}
+	table.stack td[data-label] {
+		grid-column: 1 / -1;
+		display: flex;
+		justify-content: space-between;
+		gap: 16px;
+		font-size: 13.5px;
+	}
+	table.stack td[data-label]::before {
+		content: attr(data-label);
+		color: var(--muted);
+		flex: none;
+		max-width: 50%;
+	}
+	table.stack td[data-label]:empty {
+		display: none;
+	}
+	table.stack td.n {
+		text-align: right;
+	}
 }
 
 /* ---------------------------------------------------------------- status */
 .chip {
 	display: inline-flex;
 	align-items: center;
-	gap: 5px;
-	font-size: 11.5px;
+	gap: 6px;
+	font-size: 12px;
 	font-weight: 600;
 	line-height: 1;
-	padding: 4px 8px;
+	padding: 5px 10px 5px 8px;
 	border-radius: 999px;
 	background: var(--info-bg);
 	color: var(--info);
 	white-space: nowrap;
-	letter-spacing: 0.01em;
 }
 
 .chip::before {
 	content: "";
-	width: 6px;
-	height: 6px;
+	width: 7px;
+	height: 7px;
 	border-radius: 50%;
 	background: currentColor;
 }
@@ -452,11 +587,7 @@ tbody tr:hover {
 	color: var(--high);
 }
 
-.chip[data-s="over"] {
-	background: var(--over-bg);
-	color: var(--over);
-}
-
+.chip[data-s="over"],
 .chip[data-s="error"] {
 	background: var(--over-bg);
 	color: var(--over);

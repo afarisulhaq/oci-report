@@ -38,12 +38,16 @@
 <main class="shell">
 	<div class="panel enter">
 		<div class="brand">
-			<span class="dot" aria-hidden="true"></span>
+			<svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+				<rect width="32" height="32" rx="9" fill="var(--accent)" />
+				<circle cx="16" cy="16" r="7" fill="none" stroke="var(--accent-ink)" stroke-width="2.6" stroke-dasharray="33 44" stroke-linecap="round" transform="rotate(-210 16 16)" />
+				<circle cx="16" cy="16" r="2.2" fill="var(--accent-ink)" />
+			</svg>
 			<span>OCI Free Tier</span>
 		</div>
 
 		<h1>{data.setup ? 'Buat password admin' : 'Masuk'}</h1>
-		<p class="muted small intro">
+		<p class="intro">
 			{#if data.setup}
 				Halaman ini belum punya password. Buat sekarang — hanya pemegang password ini yang bisa melihat
 				laporan dan mengubah pengaturan.
@@ -103,60 +107,64 @@
 		display: grid;
 		align-content: center;
 		justify-items: center;
-		gap: 16px;
-		padding: 24px 20px 40px;
+		gap: 18px;
+		padding: calc(24px + env(safe-area-inset-top, 0px)) 18px calc(40px + env(safe-area-inset-bottom, 0px));
+		background:
+			radial-gradient(60rem 30rem at 50% -10%, var(--accent-soft), transparent 70%),
+			var(--bg);
 	}
 	.panel {
 		width: 100%;
-		max-width: 380px;
+		max-width: 400px;
 		background: var(--surface);
 		border: 1px solid var(--line);
-		border-radius: 12px;
-		padding: 26px 24px 24px;
+		border-radius: 24px;
+		padding: 30px 28px 28px;
+		box-shadow: 0 20px 50px -24px color-mix(in oklab, var(--accent) 35%, transparent);
 	}
 	.brand {
 		display: flex;
 		align-items: center;
-		gap: 8px;
-		font-size: 12px;
-		font-weight: 600;
-		letter-spacing: 0.09em;
-		text-transform: uppercase;
-		color: var(--muted);
-		margin-bottom: 18px;
+		gap: 11px;
+		font-size: 15px;
+		font-weight: 650;
+		color: var(--ink);
+		margin-bottom: 26px;
 	}
-	.dot {
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		background: var(--accent);
+	.mark {
+		width: 38px;
+		height: 38px;
 	}
 	h1 {
-		font-size: 21px;
-		margin-bottom: 6px;
+		font-size: 26px;
+		letter-spacing: -0.025em;
+		margin-bottom: 8px;
 	}
 	.intro {
-		margin-bottom: 20px;
+		margin-bottom: 24px;
+		font-size: 14.5px;
+		color: var(--muted);
 	}
 	.wide {
 		width: 100%;
-		justify-content: center;
+		min-height: 48px;
+		font-size: 15px;
 	}
 	.err {
 		margin: 0 0 14px;
-		padding: 9px 11px;
-		border-radius: 8px;
+		padding: 11px 14px;
+		border-radius: 12px;
 		background: var(--over-bg);
 		color: var(--over);
-		font-size: 13px;
+		font-size: 13.5px;
 	}
 	.or {
 		display: flex;
 		align-items: center;
-		gap: 10px;
-		margin: 14px 0;
+		gap: 12px;
+		margin: 16px 0;
 		color: var(--muted);
-		font-size: 12px;
+		font-size: 12.5px;
 	}
 	.or::before,
 	.or::after {
@@ -166,7 +174,7 @@
 		background: var(--line);
 	}
 	.foot {
-		max-width: 380px;
+		max-width: 360px;
 		text-align: center;
 	}
 </style>

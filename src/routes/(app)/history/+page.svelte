@@ -9,6 +9,7 @@
 	let avg = $derived(
 		data.runs.length ? data.runs.reduce((n, r) => n + (r.duration_ms ?? 0), 0) / data.runs.length / 1000 : 0
 	);
+	let rate = $derived(data.runs.length ? Math.round((okCount / data.runs.length) * 100) : 0);
 </script>
 
 <svelte:head>
@@ -16,75 +17,149 @@
 	<meta name="robots" content="noindex" />
 </svelte:head>
 
-<h1>Riwayat</h1>
-<p class="muted small intro">
-	{data.runs.length} laporan terakhir · {okCount} berhasil · {failCount} gagal · rata-rata {avg.toFixed(1)} s
-</p>
+<header class="page-head">
+	<h1>Riwayat</h1>
+	<p>Setiap laporan yang pernah dibuat, terjadwal maupun manual.</p>
+</header>
 
-{#if data.spark.length > 1}
-	<div class="spark" aria-hidden="true">
-		{#each data.spark as s, i (i)}
-			<span class="tick" data-ok={s.ok ? '1' : '0'} title={fmtWhen(s.at, data.timezone)}></span>
-		{/each}
+<section class="summary card">
+	<div class="figures">
+		<div>
+			<p class="k">Tingkat berhasil</p>
+			<p class="v num">{rate}<span class="u">%</span></p>
+		</div>
+		<div>
+			<p class="k">Berhasil</p>
+			<p class="v num ok">{okCount}</p>
+		</div>
+		<div>
+			<p class="k">Gagal</p>
+			<p class="v num" class:bad={failCount > 0}>{failCount}</p>
+		</div>
+		<div>
+			<p class="k">Rata-rata durasi</p>
+			<p class="v num">{avg.toFixed(1)}<span class="u">detik</span></p>
+		</div>
 	</div>
-	<p class="hint spark-cap">Tiap garis satu laporan, dari terlama ke terbaru.</p>
-{/if}
 
-<div class="tw">
-	<table>
-		<thead>
-			<tr>
-				<th scope="col">Waktu</th>
-				<th scope="col">Status</th>
-				<th class="n" scope="col">Durasi</th>
-				<th scope="col">Kanal</th>
-				<th scope="col">Catatan</th>
-			</tr>
-		</thead>
-		<tbody>
-			{#each data.runs as r (r.id)}
-				<tr>
-					<td title={fmtWhen(r.started_at, data.timezone)}>{fmtRelative(r.started_at)}</td>
-					<td>
-						<span class="chip" data-s={r.ok ? 'ok' : 'over'}>{r.ok ? 'Berhasil' : 'Gagal'}</span>
-					</td>
-					<td class="n">{r.duration_ms === null ? '—' : `${(r.duration_ms / 1000).toFixed(1)} s`}</td>
-					<td class="chan">{r.channels}</td>
-					<td class="err-cell">{r.error ?? ''}</td>
-				</tr>
+	{#if data.spark.length > 1}
+		<div class="spark" role="img" aria-label="{data.spark.length} laporan terakhir, dari terlama ke terbaru">
+			{#each data.spark as s, i (i)}
+				<span class="tick" data-ok={s.ok ? '1' : '0'} title="{fmtWhen(s.at, data.timezone)}: {s.ok ? 'berhasil' : 'gagal'}"></span>
 			{/each}
-			{#if !data.runs.length}
-				<tr><td colspan="5" class="muted">Belum ada riwayat.</td></tr>
-			{/if}
-		</tbody>
-	</table>
-</div>
+		</div>
+		<div class="spark-cap">
+			<span>Terlama</span>
+			<span>Terbaru</span>
+		</div>
+	{/if}
+</section>
+
+<section class="card list">
+	<div class="tw">
+		<table class="stack">
+			<thead>
+				<tr>
+					<th scope="col">Waktu</th>
+					<th scope="col" class="n">Durasi</th>
+					<th scope="col">Kanal</th>
+					<th scope="col">Catatan</th>
+					<th scope="col" class="st">Status</th>
+				</tr>
+			</thead>
+			<tbody>
+				{#each data.runs as r (r.id)}
+					<tr>
+						<td class="lead">
+							<span class="when">{fmtRelative(r.started_at)}</span>
+							<span class="abs">{fmtWhen(r.started_at, data.timezone)}</span>
+						</td>
+						<td class="n" data-label="Durasi">{r.duration_ms === null ? '—' : `${(r.duration_ms / 1000).toFixed(1)} s`}</td>
+						<td class="chan" data-label="Kanal">{r.channels}</td>
+						<td class="err-cell" data-label="Catatan">{r.error ?? ''}</td>
+						<td class="st"><span class="chip" data-s={r.ok ? 'ok' : 'over'}>{r.ok ? 'Berhasil' : 'Gagal'}</span></td>
+					</tr>
+				{/each}
+			</tbody>
+		</table>
+		{#if !data.runs.length}
+			<p class="empty">Belum ada riwayat. Laporan pertama akan muncul di sini setelah dibuat.</p>
+		{/if}
+	</div>
+</section>
 
 <style>
-	.intro {
-		margin: 6px 0 20px;
+	.summary {
+		padding: 20px 22px;
+		margin-bottom: 16px;
+	}
+	.figures {
+		display: grid;
+		grid-template-columns: repeat(4, minmax(0, 1fr));
+		gap: 16px;
+	}
+	.k {
+		font-size: 13px;
+		color: var(--muted);
+		font-weight: 550;
+	}
+	.v {
+		margin-top: 4px;
+		font-size: 28px;
+		font-weight: 700;
+		letter-spacing: -0.03em;
+		line-height: 1.1;
+	}
+	.u {
+		font-size: 13px;
+		font-weight: 550;
+		color: var(--muted);
+		margin-left: 4px;
+		letter-spacing: 0;
+	}
+	.ok {
+		color: var(--ok);
+	}
+	.bad {
+		color: var(--over);
 	}
 	.spark {
 		display: flex;
 		align-items: flex-end;
-		gap: 2px;
-		height: 42px;
-		margin-bottom: 6px;
+		gap: 3px;
+		height: 48px;
+		margin-top: 22px;
 	}
 	.tick {
 		flex: 1;
-		min-width: 2px;
-		border-radius: 2px 2px 0 0;
+		min-width: 3px;
+		border-radius: 3px;
 		background: var(--over);
 		height: 100%;
-		opacity: 0.85;
 	}
 	.tick[data-ok="1"] {
-		background: var(--ok);
-		height: 62%;
+		background: color-mix(in oklab, var(--ok) 75%, var(--surface));
+		height: 55%;
 	}
 	.spark-cap {
-		margin-bottom: 18px;
+		display: flex;
+		justify-content: space-between;
+		margin-top: 6px;
+		font-size: 12px;
+		color: var(--muted);
+	}
+	.list {
+		overflow: hidden;
+	}
+	.lead {
+		display: grid;
+	}
+	.when {
+		font-weight: 600;
+	}
+	.abs {
+		font-size: 12.5px;
+		color: var(--muted);
 	}
 	.chan {
 		font-family: var(--mono);
@@ -94,6 +169,31 @@
 	.err-cell {
 		color: var(--over);
 		font-size: 13px;
-		max-width: 380px;
+		max-width: 360px;
+	}
+	.empty {
+		padding: 28px 20px;
+		text-align: center;
+		color: var(--muted);
+		font-size: 14px;
+	}
+	@media (max-width: 760px) {
+		.summary,
+		.list {
+			border-radius: 18px;
+		}
+		.summary {
+			padding: 18px;
+		}
+		.figures {
+			grid-template-columns: 1fr 1fr;
+			gap: 16px 12px;
+		}
+		.v {
+			font-size: 24px;
+		}
+		.err-cell {
+			max-width: none;
+		}
 	}
 </style>

@@ -60,8 +60,10 @@
 	<meta name="robots" content="noindex" />
 </svelte:head>
 
-<h1>Pengaturan</h1>
-<p class="muted small intro">Semua nilai di sini dipakai laporan berikutnya. Token disimpan terenkripsi di VM ini.</p>
+<header class="page-head">
+	<h1>Pengaturan</h1>
+	<p>Semua nilai di sini dipakai laporan berikutnya. Token disimpan terenkripsi di VM ini.</p>
+</header>
 
 {#if form?.message}
 	<p class="ok-msg" role="status">{form.message}</p>
@@ -73,6 +75,7 @@
 <form method="POST" action="?/save" use:enhance={submit('save')}>
 	<section class="card pad">
 		<h2>Jadwal & bahasa</h2>
+		<p class="desc">Kapan laporan dibuat dan dalam bahasa apa.</p>
 		<div class="grid2">
 			<div class="field">
 				<label for="schedule">Jadwal (cron)</label>
@@ -111,7 +114,10 @@
 
 	<section class="card pad">
 		<div class="card-head">
-			<h2>Telegram</h2>
+			<div>
+				<h2>Telegram</h2>
+				<p class="desc">Kirim ringkasan ke chat atau grup lewat bot.</p>
+			</div>
 			<label class="switch">
 				<input type="checkbox" name="telegram_enabled" checked={data.settings.telegram_enabled} />
 				Aktif
@@ -135,14 +141,17 @@
 				<p class="hint">ID chat/grup tujuan. Bisa juga dari @userinfobot.</p>
 			</div>
 		</div>
-		<button class="btn small" type="submit" formaction="?/test" name="channel" value="telegram" disabled={busy !== ''}>
+		<button class="btn btn-tonal" type="submit" formaction="?/test" name="channel" value="telegram" disabled={busy !== ''}>
 			Kirim pesan uji ke Telegram
 		</button>
 	</section>
 
 	<section class="card pad">
 		<div class="card-head">
-			<h2>WhatsApp</h2>
+			<div>
+				<h2>WhatsApp</h2>
+				<p class="desc">Kirim ringkasan lewat gateway WhatsApp.</p>
+			</div>
 			<label class="switch">
 				<input type="checkbox" name="wa_enabled" checked={data.settings.wa_enabled} />
 				Aktif
@@ -173,7 +182,7 @@
 			<label for="wa_to">Nomor tujuan</label>
 			<input id="wa_to" name="wa_to" type="text" value={data.settings.wa_to} class="num" placeholder="6281234567890@s.whatsapp.net" />
 		</div>
-		<button class="btn small" type="submit" formaction="?/test" name="channel" value="wa" disabled={busy !== ''}>
+		<button class="btn btn-tonal" type="submit" formaction="?/test" name="channel" value="wa" disabled={busy !== ''}>
 			Kirim pesan uji ke WhatsApp
 		</button>
 	</section>
@@ -188,7 +197,7 @@
 
 <section class="card pad">
 	<h2>Keamanan</h2>
-	<p class="muted small sub">Password dan passkey hanya bisa diubah di sini. Mengganti password mengeluarkan semua sesi.</p>
+	<p class="desc">Password dan passkey hanya bisa diubah di sini. Mengganti password mengeluarkan semua sesi.</p>
 
 	<form method="POST" action="?/password" use:enhance={submit('password')} class="grid2">
 		<div class="field">
@@ -201,14 +210,14 @@
 			<input id="confirm" name="confirm" type="password" autocomplete="new-password" minlength="12" required />
 		</div>
 		<div class="field full">
-			<button class="btn small" type="submit" disabled={busy === 'password'}>Ganti password</button>
+			<button class="btn" type="submit" disabled={busy === 'password'}>Ganti password</button>
 		</div>
 	</form>
 
 	<div class="passkeys">
 		<div class="pk-head">
 			<p class="pk-title">Passkey</p>
-			<button class="btn small" type="button" onclick={addPasskey}>Tambah passkey</button>
+			<button class="btn btn-tonal" type="button" onclick={addPasskey}>Tambah passkey</button>
 		</div>
 		{#if data.passkeys.length}
 			<ul class="pk-list">
@@ -230,97 +239,93 @@
 	</div>
 
 	<form method="POST" action="?/revoke-sessions" use:enhance={submit('revoke')} class="revoke">
-		<button class="btn small" type="submit">Keluarkan semua sesi</button>
+		<button class="btn danger" type="submit">Keluarkan semua sesi</button>
 		<span class="hint">Berguna kalau kamu curiga ada yang tahu password.</span>
 	</form>
 </section>
 
 <style>
-	.intro {
-		margin: 6px 0 20px;
-	}
 	.card {
 		margin-bottom: 16px;
 	}
 	.pad {
-		padding: 18px 18px 20px;
+		padding: 22px 22px 22px;
 	}
 	.card h2 {
-		margin-bottom: 14px;
+		margin-bottom: 4px;
+	}
+	.desc {
+		font-size: 13.5px;
+		color: var(--muted);
+		margin-bottom: 20px;
 	}
 	.card-head {
 		display: flex;
-		align-items: center;
+		align-items: flex-start;
 		justify-content: space-between;
 		gap: 12px;
-		margin-bottom: 14px;
 	}
-	.card-head h2 {
-		margin: 0;
+	.card-head .switch {
+		margin-top: -6px;
 	}
 	.grid2 {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-		gap: 0 16px;
+		grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+		gap: 0 18px;
 	}
 	.full {
 		grid-column: 1 / -1;
 	}
-	.sub {
-		margin: -6px 0 16px;
+	.ok-msg,
+	.err {
+		margin: 0 0 16px;
+		padding: 11px 14px;
+		border-radius: 12px;
+		font-size: 14px;
 	}
 	.ok-msg {
-		margin: 0 0 14px;
-		padding: 9px 11px;
-		border-radius: 8px;
 		background: var(--ok-bg);
 		color: var(--ok);
-		font-size: 13.5px;
 	}
 	.err {
-		margin: 0 0 14px;
-		padding: 9px 11px;
-		border-radius: 8px;
 		background: var(--over-bg);
 		color: var(--over);
-		font-size: 13.5px;
 	}
 	.savebar {
 		display: flex;
 		align-items: center;
-		gap: 12px;
-		margin: 4px 0 26px;
+		gap: 14px;
+		margin: 4px 0 28px;
 	}
 	code {
 		font-family: var(--mono);
 		font-size: 12px;
 		background: var(--sunk);
-		padding: 1px 4px;
-		border-radius: 4px;
+		padding: 1px 5px;
+		border-radius: 5px;
 	}
 	.passkeys {
-		margin-top: 22px;
-		padding-top: 18px;
-		border-top: 1px solid var(--line);
+		margin-top: 6px;
+		padding-top: 20px;
+		border-top: 1px solid var(--line-2);
 	}
 	.pk-head {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
 		gap: 12px;
-		margin-bottom: 10px;
+		margin-bottom: 12px;
 	}
 	.pk-title {
-		font-size: 13px;
-		font-weight: 600;
-		color: var(--ink-2);
+		font-size: 15px;
+		font-weight: 650;
 	}
 	.pk-list {
 		list-style: none;
 		margin: 0;
 		padding: 0;
 		border: 1px solid var(--line);
-		border-radius: 8px;
+		border-radius: 12px;
 		overflow: hidden;
 	}
 	.pk-list li {
@@ -328,8 +333,9 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 12px;
-		padding: 8px 6px 8px 12px;
+		padding: 6px 6px 6px 14px;
 		font-size: 14px;
+		font-weight: 550;
 	}
 	.pk-list li + li {
 		border-top: 1px solid var(--line-2);
@@ -338,7 +344,44 @@
 		display: flex;
 		align-items: center;
 		gap: 12px;
-		margin-top: 18px;
+		margin-top: 22px;
+		padding-top: 20px;
+		border-top: 1px solid var(--line-2);
 		flex-wrap: wrap;
+	}
+	.danger {
+		color: var(--over);
+		border-color: color-mix(in oklab, var(--over) 35%, var(--line));
+	}
+	.danger:hover {
+		background: var(--over-bg);
+		border-color: transparent;
+	}
+	@media (max-width: 760px) {
+		.card {
+			border-radius: 18px;
+		}
+		.pad {
+			padding: 18px;
+		}
+		/* Save stays reachable right above the bottom navigation */
+		.savebar {
+			position: sticky;
+			bottom: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px));
+			z-index: 20;
+			margin: 0 -16px 20px;
+			padding: 12px 16px;
+			background: color-mix(in oklab, var(--bg) 88%, transparent);
+			backdrop-filter: blur(12px);
+			-webkit-backdrop-filter: blur(12px);
+			border-top: 1px solid var(--line);
+		}
+		.savebar .btn {
+			flex: 1;
+			min-height: 48px;
+		}
+		.savebar span {
+			display: none;
+		}
 	}
 </style>

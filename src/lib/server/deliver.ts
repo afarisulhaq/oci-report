@@ -58,13 +58,42 @@ function tgError(r: TgReply, chat: string): string {
 		return 'Token ditolak Telegram (401 Unauthorized). Salin ulang token dari @BotFather.';
 	}
 	if (d.includes('chat not found')) {
-		return `Chat ID "${chat}" tidak ditemukan. Untuk grup pakai ID berawalan -100…, dan pastikan bot sudah jadi anggota grup.`;
+		// Telegram hides a chat from the bot until the user writes to it, so a real account still
+		// reports "not found". Say what to do instead of implying the ID is wrong.
+		return chat.startsWith('-100')
+			? `Chat grup "${chat}" belum terlihat oleh bot. Undang bot ke grup itu, kirim satu pesan di grup, lalu coba lagi.`
+			: `Chat pribadi "${chat}" belum terlihat oleh bot. Buka bot ini di Telegram, tekan Start (/start), lalu coba lagi — bot tidak bisa memulai chat duluan.`;
 	}
 	if (d.includes('bot was blocked') || d.includes('bot is not a member') || d.includes('not enough rights')) {
 		return 'Bot tidak punya akses ke chat itu. Undang bot ke grup (atau /start dulu di chat pribadi) lalu coba lagi.';
 	}
 	if (d.includes('chat_id is empty')) return 'Chat ID kosong.';
 	return `Telegram menolak (HTTP ${r.status}): ${r.description}`;
+}
+
+interface TgChat {
+	id: number;
+	title: string;
+}
+
+/** Chats the bot has already seen, so a failed send can suggest a real ID instead of guessing. */
+async function knownChats(token: string): Promise<TgChat[]> {
+	try {
+		const res = await tg(token, 'getUpdates?limit=100&allowed_updates=%5B%22message%22%2C%22channel_post%22%2C%22my_chat_member%22%5D');
+		if (!res.ok || !Array.isArray(res.result)) return [];
+		const out = new Map<number, string>();
+		for (const raw of res.result as Record<string, unknown>[]) {
+			const chat = (raw.message ?? raw.channel_post ?? raw.my_chat_member ?? raw.edited_message) as
+				| Record<string, unknown>
+				| undefined;
+			const c = chat?.chat as { id?: number; title?: string; first_name?: string; username?: string } | undefined;
+			if (!c?.id) continue;
+			out.set(c.id, c.title ?? c.first_name ?? c.username ?? String(c.id));
+		}
+		return [...out].map(([id, title]) => ({ id, title }));
+	} catch {
+		return [];
+	}
 }
 
 export async function testTelegram(token: string, chat: string): Promise<TestOutcome> {
@@ -98,7 +127,25 @@ export async function testTelegram(token: string, chat: string): Promise<TestOut
 			parse_mode: 'HTML',
 			disable_web_page_preview: true
 		});
-		if (!sent.ok) return { ok: false, message: tgError(sent, c) };
+		if (!sent.ok) {
+			const base = tgError(sent, c);
+			if (!/belum terlihat oleh bot/.test(base)) return { ok: false, message: base };
+			const known = await knownChats(t);
+			if (known.length === 0) {
+				return {
+					ok: false,
+					message: `${base}\n\nBot belum menerima pesan apa pun. Setelah menekan Start, coba lagi.`
+				};
+			}
+			const list = known
+				.slice(0, 8)
+				.map((k) => `• ${k.id} — ${k.title}`)
+				.join('\n');
+			return {
+				ok: false,
+				message: `${base}\n\nChat yang bot sudah lihat (pakai salah satu ini):\n${list}`
+			};
+		}
 	} catch (e) {
 		return { ok: false, message: `Gagal mengirim: ${reason(e)}` };
 	}

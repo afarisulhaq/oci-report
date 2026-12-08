@@ -44,6 +44,17 @@ docker compose up -d --build
 
 Cek: `docker compose ps` (harus `healthy`), `docker compose logs -f app`.
 
+Log pertama harus berisi `[preflight] ok`. Kalau tidak, baris `[preflight] ...` menyebut apa yang
+kurang, dan `curl localhost:3000/api/healthz` (di dalam container) menampilkan daftar kodenya:
+
+| Kode | Artinya |
+| --- | --- |
+| `report_script_missing` | `/opt/oci-report` kosong — script belum dipasang di host, atau `REPORT_DIR` salah. |
+| `locales_missing` | Script ada tapi folder `locales/` tidak ikut. Laporan jalan, hanya bahasa Inggris. |
+| `settings_key_missing` | `SETTINGS_KEY` kosong. Token dienkripsi pakai kunci acak yang hilang bersama volume. |
+| `origin_missing` | `ORIGIN` kosong — login passkey akan gagal. |
+| `python_missing` | `PYTHON_BIN` menunjuk file yang tidak ada di image. |
+
 Buka `https://oci.afhaq.com` → halaman pertama akan meminta kamu **membuat password admin**
 (tidak ada akun default, tidak ada user bawaan). Setelah masuk, tambahkan passkey dari
 **Pengaturan → Keamanan** kalau mau login tanpa mengetik password.

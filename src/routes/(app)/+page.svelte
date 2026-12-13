@@ -84,16 +84,6 @@
 
 	const flagged = (s: Status) => s === 'warn' || s === 'high' || s === 'over' || s === 'error';
 
-	const ICONS: Record<string, string> = {
-		cost: 'M4 7.5A2.5 2.5 0 0 1 6.5 5H18v3M4 7.5v9A2.5 2.5 0 0 0 6.5 19H20V8H6.5A2.5 2.5 0 0 1 4 5.5M16 13.5h.01',
-		compute: 'M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4',
-		a1_hours: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2',
-		storage: 'M4 6c0-1.7 3.6-3 8-3s8 1.3 8 3-3.6 3-8 3-8-1.3-8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
-		network: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM3 12h18M12 3c2.5 2.7 3.8 5.7 3.8 9s-1.3 6.3-3.8 9c-2.5-2.7-3.8-5.7-3.8-9S9.5 5.7 12 3z',
-		idle: 'M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z',
-		other: 'M12 3l9 5-9 5-9-5 9-5zM3 13l9 5 9-5'
-	};
-
 	const refresh = () => {
 		busy = true;
 		return async ({ update }: { update: () => Promise<void> }) => {
@@ -112,566 +102,148 @@
 	<div class="banner {form.ok ? 'is-ok' : 'is-over'} enter" role="status">{form.message}</div>
 {/if}
 
-<section class="hero" data-tone={tone}>
-	<div class="hero-top">
-		{#if rep}
-			<div class="facts">
-				<span>{rep.region || 'Region ?'}</span>
-				<span>{rep.account === 'payg' ? 'Pay As You Go' : rep.account === 'free' ? 'Free Tier' : 'Akun ?'}</span>
-			</div>
-		{:else}
-			<span></span>
-		{/if}
+<section class="hero">
+	<h1>{title}</h1>
+	<p class="sub">{subtitle}</p>
+	<div class="meta">
 		<form method="POST" action="?/refresh" use:enhance={refresh}>
-			<button class="refresh" type="submit" disabled={working} aria-label={working ? 'Mengambil data' : 'Perbarui laporan'}>
-				<svg class:spin={working} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-					<path d="M20 12a8 8 0 1 1-2.34-5.66" /><path d="M20 4v5h-5" />
-				</svg>
-				<span class="refresh-text">{working ? 'Mengambil…' : 'Perbarui'}</span>
-			</button>
+			<button class="btn btn-primary" type="submit" disabled={working}>{working ? 'Mengambil…' : 'Perbarui'}</button>
 		</form>
-	</div>
-
-	<div class="status">
-		<div>
-			<h1>{title}</h1>
-			<p class="sub">{subtitle}</p>
-			{#if rep}
-				<p class="when" title={fmtWhen(rep.generated_at)}>Data diambil {fmtRelative(rep.generated_at)}</p>
-			{/if}
-		</div>
-		<div class="term" aria-hidden="true">
-			<div class="term-bar"><i></i><i></i><i></i><span>~/oci-free-tier</span></div>
-			{#key rep?.generated_at}
-				<div class="term-body">
-					<p style="--d:0"><b>$</b> python3 oci_free_tier_report.py</p>
-					{#each tiles as t, n (t.label)}
-						<p style="--d:{n + 1}" data-s={t.s}><em>{t.s === 'ok' || t.s === 'info' ? '✓' : '!'}</em> {t.label}: {t.value} {t.unit ?? ''}</p>
-					{/each}
-					<p style="--d:{tiles.length + 1}"><b>$</b> <u></u></p>
-				</div>
-			{/key}
-		</div>
+		{#if rep}
+			<span title={fmtWhen(rep.generated_at)}>{rep.region || 'Region ?'}, {rep.account === 'payg' ? 'Pay As You Go' : rep.account === 'free' ? 'Free Tier' : 'akun ?'}. Diambil {fmtRelative(rep.generated_at)}.</span>
+		{/if}
 	</div>
 
 	{#if tiles.length}
-		<div class="tiles">
-			{#each tiles as t (t.label)}
-				<div class="tile" data-s={t.s}>
-					<p class="tile-label">{t.label}</p>
-					<p class="tile-value num">{t.value}<span>{t.unit}</span></p>
-					{#if t.ratio !== undefined}
-						<div class="mini"><span style="width: {Math.min(100, t.ratio * 100).toFixed(1)}%"></span></div>
-					{/if}
+		<div class="term">
+			<div class="term-bar" aria-hidden="true"><i></i><i></i><i></i><span>~/oci-free-tier</span></div>
+			{#key rep?.generated_at}
+				<div class="term-body">
+					<p style="--d:0" aria-hidden="true"><b>$</b> oci-report --ringkas</p>
+					{#each tiles as t, n (t.label)}
+						<p class="line" style="--d:{n + 1}" data-s={t.s}>
+							<span>{t.label}</span>
+							<span class="gauge" aria-hidden="true">{#if t.ratio !== undefined}{'█'.repeat(Math.round(Math.min(1, t.ratio) * 16))}<s>{'░'.repeat(16 - Math.round(Math.min(1, t.ratio) * 16))}</s>{/if}</span>
+							<strong>{t.value} {t.unit ?? ''}</strong>
+						</p>
+					{/each}
+					<p style="--d:{tiles.length + 1}" aria-hidden="true"><b>$</b> <u></u></p>
 				</div>
-			{/each}
+			{/key}
 		</div>
 	{/if}
 
 	{#if rep && !rep.setup_needed && (rep.alerts.length || rep.errors.length)}
 		<ul class="alerts">
 			{#each rep.alerts as a (a)}<li>{a}</li>{/each}
-			{#each rep.errors as e (e)}<li class="soft">{e}</li>{/each}
+			{#each rep.errors as e (e)}<li>{e}</li>{/each}
 		</ul>
 	{/if}
-	{#if !rep && data.run?.error}
-		<p class="last-err">Error terakhir: {data.run.error}</p>
-	{/if}
+	{#if !rep && data.run?.error}<p class="alerts">Error terakhir: {data.run.error}</p>{/if}
 </section>
 
 {#if rep}
-	<div class="grid">
-		{#each rep.sections as sec (sec.id)}
-			{@const tally = sectionCounts(sec)}
-			{@const bad = (tally.over ?? 0) + (tally.high ?? 0) + (tally.warn ?? 0)}
-			<section class="sec card">
-				<header class="sec-head">
-					<span class="sec-icon" aria-hidden="true">
-						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d={ICONS[sec.id] ?? ICONS.other} /></svg>
-					</span>
-					<h2>{sec.title}</h2>
-					{#if bad}
-						<span class="chip" data-s={tally.over ? 'over' : tally.high ? 'high' : 'warn'}>{bad} perlu dicek</span>
-					{:else}
-						<span class="ok-mark" title="Semua aman">
-							<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-							<span class="sr">Semua aman</span>
+	{#each rep.sections as sec (sec.id)}
+		{@const tally = sectionCounts(sec)}
+		{@const bad = (tally.over ?? 0) + (tally.high ?? 0) + (tally.warn ?? 0)}
+		<section class="sec">
+			<header>
+				<h2>{sec.title}</h2>
+				{#if bad}<span class="chip" data-s={tally.over ? 'over' : tally.high ? 'high' : 'warn'}>{bad} perlu dicek</span>{/if}
+			</header>
+			<ul class="rows">
+				{#each sec.rows as row, ri (ri)}
+					{@const k = kind(row)}
+					<li class="row" data-s={row.status}>
+						<span class="label">
+							{row.cells[0]?.replace(/^·\s*/, '')}
+							{#if flagged(row.status)}<em>{STATUS_LABEL[row.status]}</em>{/if}
 						</span>
-					{/if}
-				</header>
-
-				<ul class="rows">
-					{#each sec.rows as row, ri (ri)}
-						{@const k = kind(row)}
-						<li class="row {k}" data-s={row.status} class:sub-row={row.cells[0]?.startsWith('·')}>
-							<div class="row-top">
-								<span class="row-label">
-									{row.cells[0]?.replace(/^·\s*/, '')}
-									{#if flagged(row.status)}<span class="flag">{STATUS_LABEL[row.status]}</span>{/if}
-								</span>
-								{#if k === 'meter'}
-									<span class="row-val num"><b>{row.cells[1]}</b><span class="of">/ {row.cells[row.cells.length - 1]}</span></span>
-								{:else if k === 'amount'}
-									<span class="row-val num"><b>{row.cells[1]}</b><span class="of">{rep.currency}</span></span>
-								{/if}
+						{#if k === 'meter'}
+							<div class="bar" title={num(row.values?.projected) !== null ? `Proyeksi akhir bulan ${row.cells[2]}` : undefined}>
+								{#if num(row.values?.projected) !== null}<span class="proj" style="width:{ratio(row, 'projected') * 100}%"></span>{/if}
+								<span class="used" style="width:{ratio(row) * 100}%"></span>
 							</div>
-							{#if k === 'meter'}
-								<div class="bar">
-									{#if num(row.values?.projected) !== null}
-										<span class="proj" style="width: {(ratio(row, 'projected') * 100).toFixed(1)}%"></span>
-									{/if}
-									<span class="used" style="width: {(ratio(row) * 100).toFixed(1)}%"></span>
-								</div>
-								{#if num(row.values?.projected) !== null}
-									<p class="row-sub num">Proyeksi akhir bulan {row.cells[2]}</p>
-								{/if}
-							{:else if k === 'plain' && row.cells.slice(1).some((c) => c)}
-								<div class="pairs">
-									{#each row.cells.slice(1) as cell, ci (ci)}
-										{#if cell}<span><em>{sec.columns[ci + 1]}</em> <b class="num">{cell}</b></span>{/if}
-									{/each}
-								</div>
-							{/if}
-						</li>
-					{/each}
-				</ul>
-
-				{#if sec.note}
-					<p class="note">{sec.note}</p>
-				{/if}
-			</section>
-		{/each}
-	</div>
+							<span class="val num"><b>{row.cells[1]}</b> / {row.cells[row.cells.length - 1]}</span>
+						{:else if k === 'amount'}
+							<span class="val num last"><b>{row.cells[1]}</b> {rep.currency}</span>
+						{:else}
+							<span class="pairs">
+								{#each row.cells.slice(1) as cell, ci (ci)}
+									{#if cell}<span>{sec.columns[ci + 1]} <b class="num">{cell}</b></span>{/if}
+								{/each}
+							</span>
+						{/if}
+					</li>
+				{/each}
+			</ul>
+			{#if sec.note}
+				<details open={bad > 0}><summary>Penjelasan</summary><p>{sec.note}</p></details>
+			{/if}
+		</section>
+	{/each}
 {/if}
 
-<section class="sched">
-	<div>
-		<p class="k">Laporan berikutnya</p>
-		<p class="v num">{data.next ? fmtWhen(data.next, data.timezone) : '—'}</p>
-	</div>
-	<div>
-		<p class="k">Jadwal</p>
-		<p class="v num">{data.schedule} <span class="muted">{data.timezone}</span></p>
-	</div>
-	<div>
-		<p class="k">Dikirim ke</p>
-		<p class="v">{data.channels.length ? data.channels.join(', ') : 'Belum ada'}</p>
-	</div>
-	<div>
-		<p class="k">Durasi terakhir</p>
-		<p class="v num">{data.run?.duration_ms ? `${(data.run.duration_ms / 1000).toFixed(1)} detik` : '—'}</p>
-	</div>
-</section>
+<dl class="sched">
+	<div><dt>Laporan berikutnya</dt><dd>{data.next ? fmtWhen(data.next, data.timezone) : '—'}</dd></div>
+	<div><dt>Jadwal</dt><dd>{data.schedule} ({data.timezone})</dd></div>
+	<div><dt>Dikirim ke</dt><dd>{data.channels.length ? data.channels.join(', ') : 'Belum ada'}</dd></div>
+	<div><dt>Durasi terakhir</dt><dd>{data.run?.duration_ms ? `${(data.run.duration_ms / 1000).toFixed(1)} detik` : '—'}</dd></div>
+</dl>
 
 <style>
-	/* ================= hero ================= */
-	.hero {
-		--tone: var(--ok);
-		--tone-bg: var(--ok-bg);
-		position: relative;
-		padding: 20px 24px 24px;
-		margin-bottom: 20px;
-		border-radius: 24px;
-		background:
-			radial-gradient(120% 90% at 0% 0%, color-mix(in oklab, var(--tone) 16%, transparent), transparent 60%),
-			var(--surface);
-		border: 1px solid color-mix(in oklab, var(--tone) 22%, var(--line));
-	}
-	.hero[data-tone='warn'] { --tone: var(--warn); --tone-bg: var(--warn-bg); }
-	.hero[data-tone='high'] { --tone: var(--high); --tone-bg: var(--high-bg); }
-	.hero[data-tone='over'],
-	.hero[data-tone='error'] { --tone: var(--over); --tone-bg: var(--over-bg); }
-	.hero[data-tone='info'] { --tone: var(--accent); --tone-bg: var(--accent-soft); }
-
-	.hero-top {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 12px;
-	}
-	.facts {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px;
-	}
-	.facts span {
-		font-size: 12.5px;
-		font-weight: 600;
-		color: var(--ink-2);
-		padding: 4px 10px;
-		border-radius: 999px;
-		background: color-mix(in oklab, var(--surface) 70%, var(--sunk));
-		border: 1px solid var(--line);
-	}
-	.refresh {
-		display: inline-flex;
-		align-items: center;
-		gap: 8px;
-		height: 42px;
-		padding: 0 16px 0 13px;
-		border: 0;
-		border-radius: 999px;
-		background: var(--accent);
-		color: var(--accent-ink);
-		font: inherit;
-		font-size: 14px;
-		font-weight: 650;
-		cursor: pointer;
-		transition: transform 120ms ease, filter 140ms ease;
-	}
-	.refresh:hover { filter: brightness(1.06); }
-	.refresh:active { transform: scale(0.96); }
-	.refresh:disabled { opacity: 0.7; cursor: progress; }
-	.refresh svg { width: 19px; height: 19px; }
-
-	.status {
-		display: flex;
-		align-items: flex-start;
-		gap: 16px;
-		margin-top: 22px;
-	}
-	.hero h1 {
-		font-size: clamp(24px, 3.2vw, 32px);
-		letter-spacing: -0.03em;
-		line-height: 1.15;
-	}
-	.sub {
-		margin-top: 6px;
-		font-size: 15px;
-		color: var(--ink-2);
-	}
-	.when {
-		margin-top: 4px;
-		font-size: 13px;
-		color: var(--muted);
-	}
-
-	.tiles {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-		gap: 10px;
-		margin-top: 22px;
-	}
-	.tile {
-		--c: var(--ok);
-		padding: 14px 16px;
-		border-radius: 16px;
-		background: color-mix(in oklab, var(--bg) 60%, var(--surface));
-		border: 1px solid var(--line-2);
-	}
-	.tile[data-s='warn'] { --c: var(--warn); }
-	.tile[data-s='high'] { --c: var(--high); }
-	.tile[data-s='over'] { --c: var(--over); }
-	.tile[data-s='info'] { --c: var(--info); }
-	.tile-label {
-		font-size: 12.5px;
-		font-weight: 550;
-		color: var(--muted);
-	}
-	.tile-value {
-		margin-top: 2px;
-		font-size: 24px;
-		font-weight: 750;
-		letter-spacing: -0.03em;
-	}
-	.tile-value span {
-		margin-left: 4px;
-		font-size: 13px;
-		font-weight: 600;
-		color: var(--muted);
-		letter-spacing: 0;
-	}
-	.mini {
-		height: 5px;
-		margin-top: 8px;
-		border-radius: 99px;
-		background: var(--line);
-		overflow: hidden;
-	}
-	.mini span {
-		display: block;
-		height: 100%;
-		border-radius: 99px;
-		background: var(--c);
-	}
-
-	.alerts {
-		display: grid;
-		gap: 6px;
-		margin: 18px 0 0;
-		padding: 0;
-		list-style: none;
-	}
-	.alerts li {
-		padding: 10px 14px;
-		border-radius: 12px;
-		background: var(--tone-bg);
-		color: var(--ink);
-		font-size: 14px;
-	}
-	.alerts li.soft {
-		background: var(--sunk);
-		color: var(--muted);
-	}
-	.last-err {
-		margin-top: 14px;
-		font-size: 13px;
-		color: var(--over);
-	}
-
-	/* ================= sections ================= */
-	.grid {
-		columns: 2 400px;
-		column-gap: 16px;
-	}
-	.sec {
-		break-inside: avoid;
-		margin-bottom: 16px;
-		padding: 6px 0 4px;
-		border-radius: 20px;
-		background: var(--surface);
-		border: 1px solid var(--line);
-	}
-	.sec-head {
-		display: flex;
-		align-items: center;
-		gap: 12px;
-		padding: 12px 18px 8px;
-	}
-	.sec-icon {
-		display: grid;
-		place-items: center;
-		width: 36px;
-		height: 36px;
-		flex: none;
-		border-radius: 12px;
-		background: var(--accent-soft);
-		color: var(--accent);
-	}
-	.sec-icon svg { width: 20px; height: 20px; }
-	.sec-head h2 {
-		flex: 1;
-		min-width: 0;
-		font-size: 16px;
-	}
-	.ok-mark {
-		display: grid;
-		place-items: center;
-		width: 26px;
-		height: 26px;
-		border-radius: 50%;
-		background: var(--ok-bg);
-		color: var(--ok);
-	}
-	.ok-mark svg { width: 15px; height: 15px; }
-
-	.rows {
-		list-style: none;
-		margin: 0;
-		padding: 0 18px;
-	}
-	.row {
-		--c: var(--ok);
-		padding: 13px 0;
-	}
-	.row + .row { border-top: 1px solid var(--line-2); }
-	.row[data-s='warn'] { --c: var(--warn); }
-	.row[data-s='high'] { --c: var(--high); }
-	.row[data-s='over'],
-	.row[data-s='error'] { --c: var(--over); }
-	.row[data-s='info'] { --c: var(--info); }
-
-	.row-top {
-		display: flex;
-		align-items: baseline;
-		justify-content: space-between;
-		gap: 12px;
-	}
-	.row-label {
-		font-size: 14.5px;
-		font-weight: 550;
-		color: var(--ink);
-		min-width: 0;
-	}
-	.flag {
-		display: inline-block;
-		margin-left: 6px;
-		padding: 2px 7px;
-		border-radius: 6px;
-		font-size: 11.5px;
-		font-weight: 700;
-		background: color-mix(in oklab, var(--c) 16%, transparent);
-		color: var(--c);
-		vertical-align: 1px;
-	}
-	.row-val {
-		flex: none;
-		font-size: 14px;
-		white-space: nowrap;
-	}
-	.row-val b {
-		font-size: 16px;
-		font-weight: 700;
-	}
-	.row[data-s='warn'] .row-val b,
-	.row[data-s='high'] .row-val b,
-	.row[data-s='over'] .row-val b { color: var(--c); }
-	.of {
-		margin-left: 5px;
-		color: var(--muted);
-	}
-	.sub-row { padding: 8px 0 8px 14px; }
-	.sub-row .row-label { font-size: 13.5px; color: var(--ink-2); font-weight: 500; }
-
-	.bar {
-		position: relative;
-		height: 8px;
-		margin-top: 9px;
-		border-radius: 99px;
-		background: var(--line-2);
-		overflow: hidden;
-	}
-	.bar span {
-		position: absolute;
-		inset: 0 auto 0 0;
-		border-radius: 99px;
-		min-width: 0;
-	}
-	.bar .used {
-		background: var(--c);
-		transition: width 600ms cubic-bezier(0.2, 0.8, 0.3, 1);
-	}
-	.bar .proj {
-		background: repeating-linear-gradient(-45deg, color-mix(in oklab, var(--c) 45%, transparent) 0 4px, color-mix(in oklab, var(--c) 22%, transparent) 4px 8px);
-	}
-	.row-sub {
-		margin-top: 6px;
-		font-size: 12.5px;
-		color: var(--muted);
-	}
-	.pairs {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px;
-		margin-top: 8px;
-	}
-	.pairs span {
-		font-size: 12.5px;
-		padding: 3px 9px;
-		border-radius: 8px;
-		background: var(--sunk);
-	}
-	.pairs em {
-		font-style: normal;
-		color: var(--muted);
-	}
-
-	.note {
-		margin: 4px 18px 14px;
-		padding: 11px 13px;
-		border-radius: 12px;
-		background: var(--sunk);
-		color: var(--muted);
-		font-size: 13px;
-		line-height: 1.5;
-		white-space: pre-line;
-	}
-	.sr {
-		position: absolute;
-		width: 1px;
-		height: 1px;
-		overflow: hidden;
-		clip-path: inset(50%);
-	}
-
-	/* ================= schedule ================= */
-	.sched {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
-		gap: 12px 20px;
-		margin-top: 8px;
-		padding: 18px 20px;
-		border-radius: 20px;
-		border: 1px dashed var(--line);
-	}
-	.k {
-		font-size: 12.5px;
-		font-weight: 550;
-		color: var(--muted);
-	}
-	.v {
-		margin-top: 2px;
-		font-size: 14px;
-		font-weight: 600;
-	}
-
-	/* ================= phone ================= */
-	@media (max-width: 760px) {
-		.hero {
-			padding: 16px 16px 18px;
-			border-radius: 22px;
-		}
-		/* On phones the refresh lives in the top app bar instead */
-		.hero-top form {
-			display: none;
-		}
-		.hero-top:has(> span:only-child:empty) {
-			display: none;
-		}
-		.status {
-			gap: 13px;
-			margin-top: 14px;
-		}
-		.hero h1 { font-size: 28px; }
-		.sub { font-size: 14px; }
-
-		/* Swipeable tiles, Android carousel style */
-		.tiles {
-			display: flex;
-			gap: 10px;
-			margin: 18px -16px 0;
-			padding: 0 16px 2px;
-			overflow-x: auto;
-			scroll-snap-type: x mandatory;
-			scroll-padding: 0 16px;
-			scrollbar-width: none;
-		}
-		.tiles::-webkit-scrollbar { display: none; }
-		.tile {
-			flex: 0 0 auto;
-			min-width: 46%;
-			scroll-snap-align: start;
-		}
-
-		.grid { columns: 1; }
-		.sec { border-radius: 20px; margin-bottom: 12px; }
-		.sec-head { padding: 12px 16px 6px; }
-		.rows { padding: 0 16px; }
-		.note { margin: 4px 16px 14px; }
-		.sched {
-			grid-template-columns: 1fr 1fr;
-			padding: 16px;
-		}
-	}
-
-	/* ================= terminal ================= */
-	.status { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); align-items: center; gap: 24px; }
-	.hero h1 { font-size: clamp(28px, 4vw, 44px); font-weight: 750; }
-	.hero, .sec, .sched, .tile { border-radius: var(--radius-lg); }
-	.term { border-radius: 12px; overflow: hidden; background: #0a0d11; border: 1px solid #262d36; color: #dfe5ec; font: 13px/1.9 var(--mono); box-shadow: 0 24px 48px -28px #000; }
-	.term-bar { display: flex; align-items: center; gap: 6px; padding: 6px 12px; background: #141a21; color: #9aa3af; font-size: 12px; }
-	.term-bar i { width: 9px; height: 9px; border-radius: 50%; background: #3a434f; }
+	.hero { padding: 24px 0 40px; }
+	h1 { font-size: clamp(32px, 6vw, 56px); font-weight: 800; letter-spacing: -0.035em; line-height: 1.05; }
+	.sub { margin-top: 14px; font-size: 17px; color: var(--ink-2); }
+	.meta { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin: 22px 0 28px; font-size: 13px; color: var(--muted); }
+	.term { border: 1px solid #262d36; border-radius: 12px; overflow: hidden; background: #0a0d11; color: #dfe5ec; font: 13.5px/2.1 var(--mono); box-shadow: 0 30px 60px -36px #000; }
+	.term-bar { display: flex; align-items: center; gap: 7px; padding: 4px 14px; background: #141a21; color: #9aa3af; font-size: 12px; }
+	.term-bar i { width: 10px; height: 10px; border-radius: 50%; background: #3a434f; }
 	.term-bar span { margin-left: 8px; }
-	.term-body { padding: 12px 14px; }
-	.term p { overflow-wrap: anywhere; animation: type 0.5s steps(30) calc(var(--d) * 0.5s) both; }
-	.term b { color: #3cbfb2; }
-	.term em { font-style: normal; color: #3cbfb2; }
-	.term p[data-s='warn'] em, .term p[data-s='high'] em { color: #e6b450; }
-	.term p[data-s='over'] em, .term p[data-s='error'] em { color: #f97066; }
+	.term-body { padding: 14px 18px; }
+	.term p { animation: type 0.5s steps(30) calc(var(--d) * 0.35s) both; }
+	.term b, .gauge { color: #3cbfb2; }
+	.gauge s { text-decoration: none; color: #2d3540; }
+	.line { display: grid; grid-template-columns: minmax(0, 1fr) auto 11ch; gap: 16px; }
+	.line strong { text-align: right; font-weight: 600; white-space: nowrap; }
+	.line[data-s='warn'] :is(.gauge, strong), .line[data-s='high'] :is(.gauge, strong) { color: #e88a5c; }
+	.line[data-s='over'] :is(.gauge, strong), .line[data-s='error'] :is(.gauge, strong) { color: #f97066; }
 	.term u { display: inline-block; width: 8px; height: 15px; vertical-align: -2px; background: #3cbfb2; animation: caret 1.05s step-end infinite; }
-	.bar .used, .mini span { transform-origin: left; animation: grow 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+	.alerts { margin: 18px 0 0; padding: 0; list-style: none; color: var(--high); font-size: 14px; }
+
+	.sec { padding: 26px 0 18px; border-top: 1px solid var(--line); }
+	.sec header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+	.sec h2 { font-size: 22px; }
+	.rows { list-style: none; margin: 0; padding: 0; }
+	.row { --c: var(--accent); display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 15ch; align-items: center; gap: 6px 20px; min-height: 40px; font-size: 14.5px; }
+	.row[data-s='warn'], .row[data-s='high'] { --c: var(--oxide); }
+	.row[data-s='over'], .row[data-s='error'] { --c: var(--over); }
+	.label { color: var(--ink-2); }
+	.label em { margin-left: 8px; font-style: normal; font-size: 12px; color: var(--c); }
+	.val { grid-column: 3; text-align: right; color: var(--muted); font-size: 13.5px; }
+	.val b { color: var(--ink); font-size: 15px; }
+	.pairs { grid-column: 2 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 16px; font-size: 13px; color: var(--muted); }
+	.pairs b { color: var(--ink); }
+	.bar { position: relative; height: 6px; border-radius: 9px; background: var(--sunk); overflow: hidden; }
+	.bar span { position: absolute; inset: 0 auto 0 0; background: var(--c); border-radius: 9px; transform-origin: left; animation: grow 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+	.bar .proj { opacity: 0.3; }
+	details { margin-top: 8px; font-size: 13px; color: var(--muted); }
+	summary { cursor: pointer; width: fit-content; }
+	details p { margin-top: 8px; max-width: 68ch; white-space: pre-line; }
+	.sched { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; margin: 0; padding-top: 24px; border-top: 1px solid var(--line); font-size: 13.5px; }
+	dt { color: var(--muted); }
+	dd { margin: 2px 0 0; }
+
 	@keyframes type { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
 	@keyframes caret { 50% { opacity: 0; } }
 	@keyframes grow { from { transform: scaleX(0); } }
-	@media (max-width: 960px) { .status { grid-template-columns: minmax(0, 1fr); } }
+	@media (max-width: 640px) {
+		.row { grid-template-columns: minmax(0, 1fr) auto; padding: 8px 0; }
+		.val { grid-column: 2; grid-row: 1; }
+		.val.last { grid-column: 2; }
+		.bar { grid-column: 1 / -1; grid-row: 2; }
+		.pairs { grid-column: 1 / -1; justify-content: flex-start; }
+		.line { grid-template-columns: minmax(0, 1fr) auto; }
+		.gauge { display: none; }
+	}
 </style>

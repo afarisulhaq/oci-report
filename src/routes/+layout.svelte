@@ -5,8 +5,13 @@
 	import '@fontsource/ibm-plex-sans/500.css';
 	import '@fontsource/ibm-plex-sans/600.css';
 	import '../app.css';
-	import Backdrop from '$lib/Backdrop.svelte';
 	import { onNavigate } from '$app/navigation';
+	import { onMount } from 'svelte';
+	import { initTheme } from '$lib/theme.svelte';
+
+	onMount(() => {
+		initTheme();
+	});
 
 	onNavigate((nav) => {
 		if (!document.startViewTransition) return;
@@ -17,8 +22,8 @@
 			});
 		});
 	});
+
 	let { children } = $props();
 </script>
 
-<Backdrop />
 {@render children()}

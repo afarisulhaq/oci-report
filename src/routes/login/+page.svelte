@@ -3,6 +3,7 @@
 	import { startAuthentication } from '@simplewebauthn/browser';
 	import { invalidateAll } from '$app/navigation';
 	import type { ActionData, PageData } from './$types';
+	import { toggleTheme } from '$lib/theme.svelte';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 	let busy = $state(false);
@@ -35,35 +36,57 @@
 	<meta name="robots" content="noindex" />
 </svelte:head>
 
+<div class="login-theme">
+	<button class="icon-btn" type="button" onclick={toggleTheme} title="Ganti tema">
+		<span class="theme-show-light">
+			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+				<circle cx="12" cy="12" r="4" /><path d="M12 3v2" /><path d="M12 19v2" /><path d="m5.6 5.6 1.4 1.4" /><path d="m17 17 1.4 1.4" /><path d="M3 12h2" /><path d="M19 12h2" /><path d="m5.6 18.4 1.4-1.4" /><path d="m17 7 1.4-1.4" />
+			</svg>
+			<span class="sr-only">Beralih ke mode terang</span>
+		</span>
+		<span class="theme-show-dark">
+			<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+				<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5Z" />
+			</svg>
+			<span class="sr-only">Beralih ke mode gelap</span>
+		</span>
+	</button>
+</div>
+
 <main class="shell">
-	<div class="panel enter">
+	<div class="panel card">
 		<div class="brand">
 			<svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
-				<rect width="32" height="32" rx="9" fill="var(--accent)" />
+				<rect width="32" height="32" rx="8" fill="var(--accent)" />
 				<circle cx="16" cy="16" r="7" fill="none" stroke="var(--accent-ink)" stroke-width="2.6" stroke-dasharray="33 44" stroke-linecap="round" transform="rotate(-210 16 16)" />
 				<circle cx="16" cy="16" r="2.2" fill="var(--accent-ink)" />
 			</svg>
-			<span>OCI Free Tier</span>
+			<div class="brand-copy">
+				<strong>OCI Free Tier</strong>
+				<span>Pemantau kuota lokal</span>
+			</div>
 		</div>
 
-		<p class="cmd" aria-hidden="true">$ ssh admin@oci-free-tier<i></i></p>
-		<h1>{data.setup ? 'Buat password admin' : 'Masuk'}</h1>
+		<h1>{data.setup ? 'Buat password admin' : 'Masuk ke dashboard'}</h1>
 		<p class="intro">
 			{#if data.setup}
-				Halaman ini belum punya password. Buat sekarang — hanya pemegang password ini yang bisa melihat
-				laporan dan mengubah pengaturan.
+				Halaman ini belum memiliki password. Buat sekarang agar hanya pemilik password ini yang bisa melihat laporan dan mengubah pengaturan.
 			{:else}
-				Dashboard ini privat. Masuk dengan password atau passkey yang sudah terdaftar.
+				Dashboard ini privat. Masuk memakai password atau passkey yang sudah terdaftar.
 			{/if}
 		</p>
 
-		<form method="POST" action="?/password" use:enhance={() => {
-			busy = true;
-			return async ({ update }) => {
-				await update();
-				busy = false;
-			};
-		}}>
+		<form
+			method="POST"
+			action="?/password"
+			use:enhance={() => {
+				busy = true;
+				return async ({ update }) => {
+					await update();
+					busy = false;
+				};
+			}}
+		>
 			<input type="hidden" name="next" value={data.next} />
 			<div class="field">
 				<label for="password">{data.setup ? 'Password baru' : 'Password'}</label>
@@ -81,14 +104,14 @@
 			</div>
 
 			{#if form?.error}
-				<p class="err" role="alert">{form.error}</p>
+				<div class="banner is-over" role="alert">{form.error}</div>
 			{/if}
 			{#if passkeyError}
-				<p class="err" role="alert">{passkeyError}</p>
+				<div class="banner is-over" role="alert">{passkeyError}</div>
 			{/if}
 
 			<button class="btn btn-primary wide" type="submit" disabled={busy}>
-				{busy ? 'Memeriksa…' : data.setup ? 'Buat & masuk' : 'Masuk'}
+				{busy ? 'Memeriksa...' : data.setup ? 'Buat & masuk' : 'Masuk'}
 			</button>
 		</form>
 
@@ -99,63 +122,69 @@
 			</button>
 		{/if}
 	</div>
-	<p class="foot muted small">Tidak ada data yang dikirim ke pihak ketiga. Semua berjalan di VM OCI kamu.</p>
+	<p class="foot muted small">Semua laporan dan kredensial disimpan lokal di VM OCI Anda.</p>
 </main>
 
 <style>
+	.login-theme {
+		position: fixed;
+		top: calc(14px + env(safe-area-inset-top, 0px));
+		right: 14px;
+		z-index: 20;
+	}
 	.shell {
 		min-height: 100dvh;
 		display: grid;
 		align-content: center;
 		justify-items: center;
 		gap: 18px;
-		padding: calc(24px + env(safe-area-inset-top, 0px)) 18px calc(40px + env(safe-area-inset-bottom, 0px));
+		padding: calc(28px + env(safe-area-inset-top, 0px)) 16px calc(40px + env(safe-area-inset-bottom, 0px));
 	}
 	.panel {
 		width: 100%;
-		max-width: 400px;
-		background: color-mix(in oklab, var(--surface) 86%, transparent);
-		backdrop-filter: blur(12px);
-		border: 1px solid var(--line);
-		border-radius: 14px;
+		max-width: 410px;
 		padding: 30px 28px 28px;
-		box-shadow: 0 20px 50px -24px color-mix(in oklab, var(--accent) 35%, transparent);
+		box-shadow: 0 12px 32px -20px rgb(0 0 0 / 0.22);
 	}
 	.brand {
 		display: flex;
 		align-items: center;
-		gap: 11px;
-		font-size: 15px;
-		font-weight: 650;
-		color: var(--ink);
-		margin-bottom: 26px;
+		gap: 12px;
+		margin-bottom: 24px;
 	}
 	.mark {
-		width: 38px;
-		height: 38px;
+		width: 36px;
+		height: 36px;
+		flex: none;
+	}
+	.brand-copy {
+		display: grid;
+		line-height: 1.2;
+	}
+	.brand-copy strong {
+		font-family: var(--display);
+		font-size: 15.5px;
+		font-weight: 700;
+		color: var(--ink);
+	}
+	.brand-copy span {
+		font-size: 12px;
+		color: var(--muted);
 	}
 	h1 {
-		font-size: 26px;
-		letter-spacing: -0.025em;
+		font-size: clamp(1.35rem, 1.2rem + 0.5vw, 1.6rem);
 		margin-bottom: 8px;
 	}
 	.intro {
-		margin-bottom: 24px;
-		font-size: 14.5px;
+		margin-bottom: 22px;
+		font-size: 14px;
 		color: var(--muted);
+		line-height: 1.5;
 	}
 	.wide {
 		width: 100%;
-		min-height: 48px;
-		font-size: 15px;
-	}
-	.err {
-		margin: 0 0 14px;
-		padding: 11px 14px;
-		border-radius: 12px;
-		background: var(--over-bg);
-		color: var(--over);
-		font-size: 13.5px;
+		min-height: 46px;
+		font-size: 14.5px;
 	}
 	.or {
 		display: flex;
@@ -176,7 +205,4 @@
 		max-width: 360px;
 		text-align: center;
 	}
-	.cmd { font: 13px var(--mono); color: var(--accent); margin-bottom: 10px; }
-	.cmd i { display: inline-block; width: 8px; height: 14px; margin-left: 4px; background: var(--accent); vertical-align: -2px; animation: caret 1.05s step-end infinite; }
-	@keyframes caret { 50% { opacity: 0; } }
 </style>

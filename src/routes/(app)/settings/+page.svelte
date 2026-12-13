@@ -3,23 +3,34 @@
 	import { invalidateAll } from '$app/navigation';
 	import { startRegistration } from '@simplewebauthn/browser';
 	import type { ActionData, PageData } from './$types';
+	import {
+		getSystemTheme,
+		getThemePreference,
+		setThemePreference,
+		type ThemePreference
+	} from '$lib/theme.svelte';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 
 	let busy = $state('');
 	let passkeyMsg = $state('');
 	let passkeyErr = $state('');
+	let scheduleDraft = $derived(data.settings.schedule);
+	let timezoneDraft = $derived(data.settings.timezone);
 	let nextRunPreview = $state('');
 
-	// Live "next run" preview while typing the cron expression.
+	let themePref = $derived(getThemePreference());
+	let osThemeLabel = $derived(getSystemTheme() === 'dark' ? 'Gelap' : 'Terang');
+
+	// Live "next run" preview while typing the cron expression or changing timezone.
 	$effect(() => {
-		const expr = data.settings.schedule;
-		const tz = data.settings.timezone;
+		const expr = scheduleDraft;
+		const tz = timezoneDraft;
 		import('$lib/cron').then(({ nextRun }) => {
 			const d = nextRun(expr, tz);
 			nextRunPreview = d
 				? new Intl.DateTimeFormat('id-ID', { dateStyle: 'full', timeStyle: 'short', timeZone: tz }).format(d)
-				: 'ekspresi tidak valid';
+				: 'ekspresi cron tidak valid';
 		});
 	});
 
@@ -39,17 +50,19 @@
 				})
 			});
 			if (!res.ok) throw new Error((await res.json()).message ?? 'Passkey ditolak');
-			passkeyMsg = 'Passkey ditambahkan.';
+			passkeyMsg = 'Passkey berhasil ditambahkan.';
 			await invalidateAll();
 		} catch (e) {
 			passkeyErr = (e as Error).message;
 		}
 	}
 
-	// Svelte 5 stores input values as DOM properties, so it drops the `value`/`checked` attributes
-	// after hydration. The default form.reset() SvelteKit runs on a successful action therefore
-	// blanks every field — which is why a successful channel test used to clear the chat ID and
-	// flip the toggle off until a page reload. Keep the values, and clear secrets ourselves.
+	const themeOptions: { id: ThemePreference; label: string; desc: string }[] = [
+		{ id: 'system', label: 'Ikuti sistem', desc: 'Menyesuaikan tema perangkat' },
+		{ id: 'light', label: 'Terang', desc: 'Latar alabaster terang' },
+		{ id: 'dark', label: 'Gelap', desc: 'Latar obsidian redup' }
+	];
+
 	const submit = (tag: string) => () => {
 		busy = tag;
 		return async ({
@@ -78,34 +91,71 @@
 
 <header class="page-head">
 	<h1>Pengaturan</h1>
-	<p>Semua nilai di sini dipakai laporan berikutnya. Token disimpan terenkripsi di VM ini.</p>
+	<p>Kelola tema tampilan, jadwal otomatis, kanal notifikasi, dan keamanan akses dashboard.</p>
 </header>
 
 {#if form?.message}
-	<p class="ok-msg" role="status">{form.message}</p>
+	<div class="banner is-ok" role="status">{form.message}</div>
 {/if}
 {#if form?.error}
-	<p class="err" role="alert">{form.error}</p>
+	<div class="banner is-over" role="alert">{form.error}</div>
 {/if}
+
+<!-- Client-side appearance preference (3-state: System / Light / Dark) -->
+<section class="card pad" aria-labelledby="sec-appearance">
+	<div class="sec-head">
+		<h2 id="sec-appearance">Tampilan</h2>
+		<p class="desc">Pilih tema antarmuka untuk perangkat ini. Preferensi disimpan lokal di browser.</p>
+	</div>
+	<div class="theme-group" role="radiogroup" aria-labelledby="sec-appearance">
+		{#each themeOptions as opt (opt.id)}
+			<button
+				type="button"
+				role="radio"
+				class="theme-opt"
+				aria-checked={themePref === opt.id}
+				onclick={() => setThemePreference(opt.id)}
+			>
+				<strong>{opt.label}</strong>
+				<span>
+					{#if opt.id === 'system'}
+						Saat ini: {osThemeLabel}
+					{:else}
+						{opt.desc}
+					{/if}
+				</span>
+			</button>
+		{/each}
+	</div>
+</section>
 
 <form method="POST" action="?/save" use:enhance={submit('save')}>
 	<section class="card pad">
-		<h2>Jadwal & bahasa</h2>
-		<p class="desc">Kapan laporan dibuat dan dalam bahasa apa.</p>
+		<div class="sec-head">
+			<h2>Jadwal & bahasa</h2>
+			<p class="desc">Kapan laporan otomatis dijalankan dan bahasa yang dipakai untuk ringkasan.</p>
+		</div>
 		<div class="grid2">
 			<div class="field">
 				<label for="schedule">Jadwal (cron)</label>
-				<input id="schedule" name="schedule" type="text" value={data.settings.schedule} class="num" spellcheck="false" />
-				<p class="hint">Berikutnya: {nextRunPreview}</p>
+				<input
+					id="schedule"
+					name="schedule"
+					type="text"
+					bind:value={scheduleDraft}
+					class="num mono-input"
+					spellcheck="false"
+				/>
+				<p class="hint">Eksekusi berikutnya: {nextRunPreview}</p>
 			</div>
 			<div class="field">
 				<label for="timezone">Zona waktu</label>
-				<select id="timezone" name="timezone">
+				<select id="timezone" name="timezone" bind:value={timezoneDraft}>
 					{#each ['Asia/Jakarta', 'Asia/Makassar', 'Asia/Jayapura', 'Asia/Singapore', 'UTC'] as tz (tz)}
-						<option value={tz} selected={data.settings.timezone === tz}>{tz}</option>
+						<option value={tz}>{tz}</option>
 					{/each}
 					{#if !['Asia/Jakarta', 'Asia/Makassar', 'Asia/Jayapura', 'Asia/Singapore', 'UTC'].includes(data.settings.timezone)}
-						<option value={data.settings.timezone} selected>{data.settings.timezone}</option>
+						<option value={data.settings.timezone}>{data.settings.timezone}</option>
 					{/if}
 				</select>
 			</div>
@@ -119,12 +169,12 @@
 			<div class="field">
 				<label for="keep_runs">Simpan riwayat</label>
 				<input id="keep_runs" name="keep_runs" type="text" inputmode="numeric" value={data.settings.keep_runs} class="num" />
-				<p class="hint">Jumlah laporan terakhir yang disimpan.</p>
+				<p class="hint">Jumlah laporan terakhir yang disimpan di database lokal.</p>
 			</div>
 		</div>
 		<label class="switch">
 			<input type="checkbox" name="quiet" checked={data.settings.quiet} />
-			Diam kalau semua aman (tidak kirim notifikasi)
+			<span>Mode senyap: jangan kirim notifikasi bila semua kuota aman</span>
 		</label>
 	</section>
 
@@ -132,11 +182,11 @@
 		<div class="card-head">
 			<div>
 				<h2>Telegram</h2>
-				<p class="desc">Kirim ringkasan ke chat atau grup lewat bot.</p>
+				<p class="desc">Kirim ringkasan laporan ke chat pribadi atau grup lewat bot Telegram.</p>
 			</div>
 			<label class="switch">
 				<input type="checkbox" name="telegram_enabled" checked={data.settings.telegram_enabled} />
-				Aktif
+				<span>Aktif</span>
 			</label>
 		</div>
 		<div class="grid2">
@@ -147,37 +197,39 @@
 					name="telegram_bot_token"
 					type="password"
 					autocomplete="off"
-					placeholder={data.settings.telegram_token_set ? '•••• tersimpan — isi untuk mengganti' : '123456:ABC-DEF…'}
+					placeholder={data.settings.telegram_token_set ? 'Tersimpan (isi untuk mengganti)' : '123456:ABC-DEF...'}
 				/>
-				<p class="hint">Dari @BotFather.</p>
+				<p class="hint">Diperoleh dari @BotFather. Disimpan terenkripsi di VM ini.</p>
 			</div>
 			<div class="field">
 				<label for="telegram_chat_id">Chat ID</label>
 				<input id="telegram_chat_id" name="telegram_chat_id" type="text" value={data.settings.telegram_chat_id} class="num" placeholder="-1001234567890" />
-				<p class="hint">ID chat/grup tujuan. Bisa juga dari @userinfobot.</p>
+				<p class="hint">ID chat atau grup tujuan (bisa dicek lewat @userinfobot).</p>
 			</div>
 		</div>
-		<button class="btn btn-tonal" type="submit" formaction="?/test" name="channel" value="telegram" disabled={busy !== ''}>
-			{busy === 'save' ? 'Mengirim…' : 'Kirim pesan uji ke Telegram'}
-		</button>
-		<p class="hint">Dikirim langsung ke Bot API memakai nilai di atas — tidak perlu Simpan dulu, dan tidak menunggu laporan OCI.</p>
+		<div class="test-row">
+			<button class="btn btn-tonal" type="submit" formaction="?/test" name="channel" value="telegram" disabled={busy !== ''}>
+				{busy === 'save' ? 'Mengirim...' : 'Kirim pesan uji ke Telegram'}
+			</button>
+			<p class="hint">Dikirim langsung ke Bot API memakai nilai di atas tanpa menunggu laporan OCI.</p>
+		</div>
 	</section>
 
 	<section class="card pad">
 		<div class="card-head">
 			<div>
 				<h2>WhatsApp</h2>
-				<p class="desc">Kirim ringkasan lewat gateway WhatsApp.</p>
+				<p class="desc">Kirim ringkasan laporan lewat gateway WhatsApp.</p>
 			</div>
 			<label class="switch">
 				<input type="checkbox" name="wa_enabled" checked={data.settings.wa_enabled} />
-				Aktif
+				<span>Aktif</span>
 			</label>
 		</div>
 		<div class="field">
 			<label for="wa_gateway_url">URL gateway</label>
 			<input id="wa_gateway_url" name="wa_gateway_url" type="text" value={data.settings.wa_gateway_url} spellcheck="false" />
-			<p class="hint">API Wayits ada di <code>/api/gateway</code>; yang dipanggil <code>…/send/message</code>. Cukup tulis base-nya, mis. <code>https://wa-gateway.afhaq.com/api/gateway</code>.</p>
+			<p class="hint">Cukup tulis base URL gateway (mis. <code>https://wa-gateway.example.com/api/gateway</code>); endpoint <code>/send/message</code> ditambahkan otomatis.</p>
 		</div>
 		<div class="grid2">
 			<div class="field">
@@ -187,41 +239,45 @@
 					name="wa_gateway_token"
 					type="password"
 					autocomplete="off"
-					placeholder={data.settings.wa_token_set ? '•••• tersimpan — isi untuk mengganti' : 'API key gateway'}
+					placeholder={data.settings.wa_token_set ? 'Tersimpan (isi untuk mengganti)' : 'API key gateway'}
 				/>
 			</div>
 			<div class="field">
 				<label for="wa_device_id">Device / session ID</label>
-				<input id="wa_device_id" name="wa_device_id" type="text" value={data.settings.wa_device_id} spellcheck="false" placeholder="opsional" />
+				<input id="wa_device_id" name="wa_device_id" type="text" value={data.settings.wa_device_id} spellcheck="false" placeholder="Opsional" />
 			</div>
 		</div>
 		<div class="field">
 			<label for="wa_to">Nomor tujuan</label>
 			<input id="wa_to" name="wa_to" type="text" value={data.settings.wa_to} class="num" placeholder="6281234567890@s.whatsapp.net" />
 		</div>
-		<button class="btn btn-tonal" type="submit" formaction="?/test" name="channel" value="wa" disabled={busy !== ''}>
-			Kirim pesan uji ke WhatsApp
-		</button>
-		<p class="hint">Dikirim langsung ke gateway memakai nilai di atas — tidak perlu Simpan dulu.</p>
+		<div class="test-row">
+			<button class="btn btn-tonal" type="submit" formaction="?/test" name="channel" value="wa" disabled={busy !== ''}>
+				Kirim pesan uji ke WhatsApp
+			</button>
+			<p class="hint">Dikirim langsung ke gateway memakai nilai di atas tanpa perlu simpan dulu.</p>
+		</div>
 	</section>
 
 	<div class="savebar">
 		<button class="btn btn-primary" type="submit" disabled={busy === 'save'}>
-			{busy === 'save' ? 'Menyimpan…' : 'Simpan pengaturan'}
+			{busy === 'save' ? 'Menyimpan...' : 'Simpan pengaturan'}
 		</button>
-		<span class="muted small">Berlaku untuk laporan berikutnya.</span>
+		<span class="muted small">Perubahan berlaku untuk laporan berikutnya.</span>
 	</div>
 </form>
 
 <section class="card pad">
-	<h2>Keamanan</h2>
-	<p class="desc">Password dan passkey hanya bisa diubah di sini. Mengganti password mengeluarkan semua sesi.</p>
+	<div class="sec-head">
+		<h2>Keamanan</h2>
+		<p class="desc">Ubah password admin, daftarkan passkey, atau keluarkan semua sesi aktif.</p>
+	</div>
 
 	<form method="POST" action="?/password" use:enhance={submit('password')} class="grid2">
 		<div class="field">
 			<label for="new-password">Password baru</label>
 			<input id="new-password" name="password" type="password" autocomplete="new-password" minlength="12" required />
-			<p class="hint">Minimal 12 karakter.</p>
+			<p class="hint">Minimal 12 karakter. Mengganti password akan mengeluarkan semua sesi lain.</p>
 		</div>
 		<div class="field">
 			<label for="confirm">Ulangi password</label>
@@ -234,7 +290,10 @@
 
 	<div class="passkeys">
 		<div class="pk-head">
-			<p class="pk-title">Passkey</p>
+			<div>
+				<p class="pk-title">Passkey</p>
+				<p class="hint pk-sub">Masuk cepat dengan Face ID, Touch ID, atau kunci keamanan perangkat.</p>
+			</div>
 			<button class="btn btn-tonal" type="button" onclick={addPasskey}>Tambah passkey</button>
 		</div>
 		{#if data.passkeys.length}
@@ -250,15 +309,15 @@
 				{/each}
 			</ul>
 		{:else}
-			<p class="hint">Belum ada passkey. Passkey membuat login tanpa mengetik password (Face ID, Touch ID, kunci keamanan).</p>
+			<p class="hint">Belum ada passkey yang terdaftar.</p>
 		{/if}
-		{#if passkeyMsg}<p class="ok-msg small">{passkeyMsg}</p>{/if}
-		{#if passkeyErr}<p class="err small">{passkeyErr}</p>{/if}
+		{#if passkeyMsg}<div class="banner is-ok pk-msg" role="status">{passkeyMsg}</div>{/if}
+		{#if passkeyErr}<div class="banner is-over pk-msg" role="alert">{passkeyErr}</div>{/if}
 	</div>
 
 	<form method="POST" action="?/revoke-sessions" use:enhance={submit('revoke')} class="revoke">
 		<button class="btn danger" type="submit">Keluarkan semua sesi</button>
-		<span class="hint">Berguna kalau kamu curiga ada yang tahu password.</span>
+		<span class="hint">Gunakan ini bila ada perangkat lain yang tidak dikenal masuk ke dashboard.</span>
 	</form>
 </section>
 
@@ -267,7 +326,10 @@
 		margin-bottom: 16px;
 	}
 	.pad {
-		padding: 22px 22px 22px;
+		padding: 22px 24px;
+	}
+	.sec-head {
+		margin-bottom: 18px;
 	}
 	.card h2 {
 		margin-bottom: 4px;
@@ -275,55 +337,103 @@
 	.desc {
 		font-size: 13.5px;
 		color: var(--muted);
-		margin-bottom: 20px;
 	}
 	.card-head {
 		display: flex;
 		align-items: flex-start;
 		justify-content: space-between;
-		gap: 12px;
+		gap: 14px;
+		margin-bottom: 18px;
 	}
 	.card-head .switch {
-		margin-top: -6px;
+		margin-top: -4px;
+		flex: none;
 	}
 	.grid2 {
 		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+		grid-template-columns: repeat(2, minmax(0, 1fr));
 		gap: 0 18px;
+	}
+	@media (max-width: 640px) {
+		.grid2 {
+			grid-template-columns: 1fr;
+		}
 	}
 	.full {
 		grid-column: 1 / -1;
 	}
-	.ok-msg,
-	.err {
-		margin: 0 0 16px;
-		padding: 11px 14px;
-		border-radius: 12px;
+	.mono-input {
+		font-family: var(--mono);
 		font-size: 14px;
 	}
-	.ok-msg {
-		background: var(--ok-bg);
-		color: var(--ok);
+
+	/* ---------------- 3-state appearance selector */
+	.theme-group {
+		display: grid;
+		grid-template-columns: repeat(3, minmax(0, 1fr));
+		gap: 10px;
 	}
-	.err {
-		background: var(--over-bg);
-		color: var(--over);
+	.theme-opt {
+		display: grid;
+		gap: 3px;
+		text-align: left;
+		min-height: 60px;
+		padding: 12px 14px;
+		border-radius: var(--r-md);
+		border: 1px solid var(--line);
+		background: var(--surface-2);
+		color: var(--ink);
+		font: inherit;
+		cursor: pointer;
+		transition:
+			border-color 140ms ease,
+			background-color 140ms ease;
 	}
+	.theme-opt strong {
+		font-size: 14px;
+		font-weight: 600;
+	}
+	.theme-opt span {
+		font-size: 12.5px;
+		color: var(--muted);
+	}
+	.theme-opt:hover {
+		border-color: var(--input-border);
+		background: var(--sunk);
+	}
+	.theme-opt[aria-checked="true"] {
+		border-color: var(--accent);
+		background: var(--accent-soft);
+	}
+	.theme-opt[aria-checked="true"] strong {
+		color: var(--accent-soft-ink);
+	}
+
+	.test-row {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		gap: 4px;
+		padding-top: 4px;
+	}
+
 	.savebar {
 		display: flex;
 		align-items: center;
 		gap: 14px;
-		margin: 4px 0 28px;
+		margin: 4px 0 24px;
 	}
+
 	code {
 		font-family: var(--mono);
 		font-size: 12px;
 		background: var(--sunk);
-		padding: 1px 5px;
-		border-radius: 5px;
+		padding: 2px 6px;
+		border-radius: 4px;
 	}
+
 	.passkeys {
-		margin-top: 6px;
+		margin-top: 8px;
 		padding-top: 20px;
 		border-top: 1px solid var(--line-2);
 	}
@@ -332,18 +442,28 @@
 		align-items: center;
 		justify-content: space-between;
 		gap: 12px;
+		flex-wrap: wrap;
 		margin-bottom: 12px;
 	}
 	.pk-title {
+		font-family: var(--display);
 		font-size: 15px;
 		font-weight: 650;
+		color: var(--ink);
+	}
+	.pk-sub {
+		margin-top: 2px;
+	}
+	.pk-msg {
+		margin-top: 12px;
+		margin-bottom: 0;
 	}
 	.pk-list {
 		list-style: none;
 		margin: 0;
 		padding: 0;
 		border: 1px solid var(--line);
-		border-radius: 12px;
+		border-radius: var(--r-md);
 		overflow: hidden;
 	}
 	.pk-list li {
@@ -358,10 +478,11 @@
 	.pk-list li + li {
 		border-top: 1px solid var(--line-2);
 	}
+
 	.revoke {
 		display: flex;
 		align-items: center;
-		gap: 12px;
+		gap: 14px;
 		margin-top: 22px;
 		padding-top: 20px;
 		border-top: 1px solid var(--line-2);
@@ -369,34 +490,33 @@
 	}
 	.danger {
 		color: var(--over);
-		border-color: color-mix(in oklab, var(--over) 35%, var(--line));
+		border-color: color-mix(in oklab, var(--over) 45%, var(--line));
 	}
 	.danger:hover {
 		background: var(--over-bg);
-		border-color: transparent;
+		border-color: var(--over);
 	}
-	@media (max-width: 760px) {
-		.card {
-			border-radius: 18px;
-		}
+
+	@media (max-width: 820px) {
 		.pad {
 			padding: 18px;
 		}
-		/* Save stays reachable right above the bottom navigation */
+		.theme-group {
+			grid-template-columns: 1fr;
+		}
 		.savebar {
 			position: sticky;
 			bottom: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px));
 			z-index: 20;
 			margin: 0 -16px 20px;
 			padding: 12px 16px;
-			background: color-mix(in oklab, var(--bg) 88%, transparent);
-			backdrop-filter: blur(12px);
-			-webkit-backdrop-filter: blur(12px);
+			background: var(--surface);
 			border-top: 1px solid var(--line);
+			border-bottom: 1px solid var(--line);
 		}
 		.savebar .btn {
 			flex: 1;
-			min-height: 48px;
+			min-height: 46px;
 		}
 		.savebar span {
 			display: none;

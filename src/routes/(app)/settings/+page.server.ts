@@ -100,7 +100,7 @@ export const actions: Actions = {
 		if (!getUser()) return fail(400, { error: 'Tidak ada user.' });
 		(await import('$lib/server/auth')).setPassword(await hashPassword(pw));
 		endAllSessions();
-		return { saved: true, message: 'Password diganti. Semua sesi lain sudah dikeluarkan — silakan masuk lagi.' };
+		return { saved: true, message: 'Password diganti. Semua sesi lain sudah dikeluarkan, silakan masuk lagi.' };
 	},
 
 	'revoke-sessions': async () => {

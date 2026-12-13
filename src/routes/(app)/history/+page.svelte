@@ -76,7 +76,7 @@
 						</td>
 						<td class="n" data-label="Durasi">{r.duration_ms === null ? '—' : `${(r.duration_ms / 1000).toFixed(1)} s`}</td>
 						<td class="chan" data-label="Kanal">{r.channels}</td>
-						<td class="err-cell" data-label="Catatan">{r.error ?? ''}</td>
+						<td class="err-cell" data-label="Catatan"><span class="clamp" title={r.error}>{r.error ?? ''}</span></td>
 						<td class="st"><span class="chip" data-s={r.ok ? 'ok' : 'over'}>{r.ok ? 'Berhasil' : 'Gagal'}</span></td>
 					</tr>
 				{/each}
@@ -176,6 +176,13 @@
 		text-align: center;
 		color: var(--muted);
 		font-size: 14px;
+	}
+	@media (min-width: 641px) {
+		.lead, .chan { white-space: nowrap; }
+		.err-cell { width: 100%; max-width: 0; }
+		.clamp { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+		.when { display: inline-block; min-width: 11ch; }
+		.lead { display: table-cell; }
 	}
 	@media (max-width: 760px) {
 		.summary,

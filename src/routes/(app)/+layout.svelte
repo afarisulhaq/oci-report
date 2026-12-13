@@ -371,14 +371,4 @@
 			outline-offset: 2px;
 		}
 	}
-
-	/* desktop: top header instead of side rail */
-	@media (min-width: 761px) {
-		.shell { display: block; }
-		.rail { flex-direction: row; align-items: center; gap: 24px; height: auto; z-index: 30; padding: 10px max(20px, calc((100% - 780px) / 2)); border-right: 0; border-bottom: 1px solid var(--line); background: color-mix(in oklab, var(--bg) 85%, transparent); backdrop-filter: blur(12px); }
-		.rail-nav { display: flex; margin-left: auto; }
-		.rail-link { min-height: 38px; padding: 0 14px; border-radius: 8px; }
-		.rail-link svg, .user-name, .avatar, .brand-text span { display: none; }
-		.rail-user { margin: 0; padding: 0; background: none; }
-	}
 </style>

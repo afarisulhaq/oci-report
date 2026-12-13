@@ -102,56 +102,52 @@
 	<div class="banner {form.ok ? 'is-ok' : 'is-over'} enter" role="status">{form.message}</div>
 {/if}
 
-<section class="hero">
-	<h1>{title}</h1>
-	<p class="sub">{subtitle}</p>
-	<div class="meta">
-		<form method="POST" action="?/refresh" use:enhance={refresh}>
-			<button class="btn btn-primary" type="submit" disabled={working}>{working ? 'Mengambil…' : 'Perbarui'}</button>
-		</form>
+<header class="head">
+	<div>
+		<h1>Laporan</h1>
 		{#if rep}
-			<span title={fmtWhen(rep.generated_at)}>{rep.region || 'Region ?'}, {rep.account === 'payg' ? 'Pay As You Go' : rep.account === 'free' ? 'Free Tier' : 'akun ?'}. Diambil {fmtRelative(rep.generated_at)}.</span>
+			<p title={fmtWhen(rep.generated_at)}>{rep.region || 'Region ?'} · {rep.account === 'payg' ? 'Pay As You Go' : rep.account === 'free' ? 'Free Tier' : 'akun ?'} · diambil {fmtRelative(rep.generated_at)}</p>
 		{/if}
 	</div>
+	<form method="POST" action="?/refresh" use:enhance={refresh}>
+		<button class="btn btn-primary" type="submit" disabled={working}>{working ? 'Mengambil…' : 'Perbarui'}</button>
+	</form>
+</header>
 
-	{#if tiles.length}
-		<div class="term">
-			<div class="term-bar" aria-hidden="true"><i></i><i></i><i></i><span>~/oci-free-tier</span></div>
-			{#key rep?.generated_at}
-				<div class="term-body">
-					<p style="--d:0" aria-hidden="true"><b>$</b> oci-report --ringkas</p>
-					{#each tiles as t, n (t.label)}
-						<p class="line" style="--d:{n + 1}" data-s={t.s}>
-							<span>{t.label}</span>
-							<span class="gauge" aria-hidden="true">{#if t.ratio !== undefined}{'█'.repeat(Math.round(Math.min(1, t.ratio) * 16))}<s>{'░'.repeat(16 - Math.round(Math.min(1, t.ratio) * 16))}</s>{/if}</span>
-							<strong>{t.value} {t.unit ?? ''}</strong>
-						</p>
-					{/each}
-					<p style="--d:{tiles.length + 1}" aria-hidden="true"><b>$</b> <u></u></p>
-				</div>
-			{/key}
+<div class="kpis">
+	<div class="card kpi" data-s={tone}>
+		<p>Status</p>
+		<strong>{title}</strong>
+		<small>{subtitle}</small>
+	</div>
+	{#each tiles as t (t.label)}
+		<div class="card kpi" data-s={t.s}>
+			<p>{t.label}</p>
+			<strong class="big num">{t.value}<span>{t.unit}</span></strong>
+			{#if t.ratio !== undefined}<div class="bar"><span class="used" style="width:{Math.min(100, t.ratio * 100)}%"></span></div>{/if}
 		</div>
-	{/if}
+	{/each}
+</div>
 
-	{#if rep && !rep.setup_needed && (rep.alerts.length || rep.errors.length)}
-		<ul class="alerts">
-			{#each rep.alerts as a (a)}<li>{a}</li>{/each}
-			{#each rep.errors as e (e)}<li>{e}</li>{/each}
-		</ul>
-	{/if}
-	{#if !rep && data.run?.error}<p class="alerts">Error terakhir: {data.run.error}</p>{/if}
-</section>
+{#if rep && !rep.setup_needed && (rep.alerts.length || rep.errors.length)}
+	<ul class="alerts banner is-high">
+		{#each rep.alerts as a (a)}<li>{a}</li>{/each}
+		{#each rep.errors as e (e)}<li>{e}</li>{/each}
+	</ul>
+{/if}
+{#if !rep && data.run?.error}<p class="banner is-over">Error terakhir: {data.run.error}</p>{/if}
 
 {#if rep}
-	{#each rep.sections as sec (sec.id)}
-		{@const tally = sectionCounts(sec)}
-		{@const bad = (tally.over ?? 0) + (tally.high ?? 0) + (tally.warn ?? 0)}
-		<section class="sec">
-			<header>
-				<h2>{sec.title}</h2>
-				{#if bad}<span class="chip" data-s={tally.over ? 'over' : tally.high ? 'high' : 'warn'}>{bad} perlu dicek</span>{/if}
-			</header>
-			<ul class="rows">
+	<div class="grid">
+		{#each rep.sections as sec (sec.id)}
+			{@const tally = sectionCounts(sec)}
+			{@const bad = (tally.over ?? 0) + (tally.high ?? 0) + (tally.warn ?? 0)}
+			<section class="card panel" class:wide={sec.id === 'idle'}>
+				<header>
+					<h2>{sec.title}</h2>
+					{#if bad}<span class="chip" data-s={tally.over ? 'over' : tally.high ? 'high' : 'warn'}>{bad} perlu dicek</span>{/if}
+				</header>
+				<ul class="rows">
 				{#each sec.rows as row, ri (ri)}
 					{@const k = kind(row)}
 					<li class="row" data-s={row.status}>
@@ -177,11 +173,12 @@
 					</li>
 				{/each}
 			</ul>
-			{#if sec.note}
-				<details open={bad > 0}><summary>Penjelasan</summary><p>{sec.note}</p></details>
-			{/if}
-		</section>
-	{/each}
+				{#if sec.note}
+					<details><summary>Penjelasan</summary><p>{sec.note}</p></details>
+				{/if}
+			</section>
+		{/each}
+	</div>
 {/if}
 
 <dl class="sched">
@@ -192,58 +189,42 @@
 </dl>
 
 <style>
-	.hero { padding: 24px 0 40px; }
-	h1 { font-size: clamp(32px, 6vw, 56px); font-weight: 800; letter-spacing: -0.035em; line-height: 1.05; }
-	.sub { margin-top: 14px; font-size: 17px; color: var(--ink-2); }
-	.meta { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin: 22px 0 28px; font-size: 13px; color: var(--muted); }
-	.term { border: 1px solid #262d36; border-radius: 12px; overflow: hidden; background: #0a0d11; color: #dfe5ec; font: 13.5px/2.1 var(--mono); box-shadow: 0 30px 60px -36px #000; }
-	.term-bar { display: flex; align-items: center; gap: 7px; padding: 4px 14px; background: #141a21; color: #9aa3af; font-size: 12px; }
-	.term-bar i { width: 10px; height: 10px; border-radius: 50%; background: #3a434f; }
-	.term-bar span { margin-left: 8px; }
-	.term-body { padding: 14px 18px; }
-	.term p { animation: type 0.5s steps(30) calc(var(--d) * 0.35s) both; }
-	.term b, .gauge { color: #3cbfb2; }
-	.gauge s { text-decoration: none; color: #2d3540; }
-	.line { display: grid; grid-template-columns: minmax(0, 1fr) auto 11ch; gap: 16px; }
-	.line strong { text-align: right; font-weight: 600; white-space: nowrap; }
-	.line[data-s='warn'] :is(.gauge, strong), .line[data-s='high'] :is(.gauge, strong) { color: #e88a5c; }
-	.line[data-s='over'] :is(.gauge, strong), .line[data-s='error'] :is(.gauge, strong) { color: #f97066; }
-	.term u { display: inline-block; width: 8px; height: 15px; vertical-align: -2px; background: #3cbfb2; animation: caret 1.05s step-end infinite; }
-	.alerts { margin: 18px 0 0; padding: 0; list-style: none; color: var(--high); font-size: 14px; }
-
-	.sec { padding: 26px 0 18px; border-top: 1px solid var(--line); }
-	.sec header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-	.sec h2 { font-size: 22px; }
-	.rows { list-style: none; margin: 0; padding: 0; }
-	.row { --c: var(--accent); display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) 15ch; align-items: center; gap: 6px 20px; min-height: 40px; font-size: 14.5px; }
-	.row[data-s='warn'], .row[data-s='high'] { --c: var(--oxide); }
-	.row[data-s='over'], .row[data-s='error'] { --c: var(--over); }
+	.head { display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 20px; }
+	.head p { font-size: 13px; color: var(--muted); margin-top: 4px; }
+	.kpis { display: grid; grid-template-columns: 1.5fr repeat(3, 1fr); gap: 14px; margin-bottom: 14px; }
+	.kpi { --c: var(--accent); display: flex; flex-direction: column; gap: 6px; padding: 18px; }
+	.kpi[data-s='warn'], .kpi[data-s='high'], .row[data-s='warn'], .row[data-s='high'] { --c: var(--oxide); }
+	.kpi[data-s='over'], .kpi[data-s='error'], .row[data-s='over'], .row[data-s='error'] { --c: var(--over); }
+	.kpi p, .kpi small { font-size: 13px; color: var(--muted); }
+	.kpi strong { font: 700 20px/1.25 var(--display); }
+	.kpi .big { font-size: 34px; }
+	.big span { font-size: 14px; color: var(--muted); margin-left: 5px; }
+	.kpi .bar { margin-top: auto; }
+	.kpi:first-child { border-left: 3px solid var(--c); }
+	.alerts { display: block; padding-left: 32px; }
+	.grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+	.panel { display: flex; flex-direction: column; padding: 16px 18px; }
+	.panel.wide { grid-column: 1 / -1; }
+	.panel header { display: flex; justify-content: space-between; align-items: center; min-height: 26px; margin-bottom: 8px; }
+	.rows { list-style: none; margin: 0 0 12px; padding: 0; }
+	.row { --c: var(--accent); display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 9px 0; font-size: 14px; }
 	.label { color: var(--ink-2); }
 	.label em { margin-left: 8px; font-style: normal; font-size: 12px; color: var(--c); }
-	.val { grid-column: 3; text-align: right; color: var(--muted); font-size: 13.5px; }
+	.val { color: var(--muted); font-size: 13px; }
 	.val b { color: var(--ink); font-size: 15px; }
-	.pairs { grid-column: 2 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px 16px; font-size: 13px; color: var(--muted); }
+	.row > .bar { grid-column: 1 / -1; grid-row: 2; }
+	.pairs { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px 24px; font-size: 13px; color: var(--muted); }
 	.pairs b { color: var(--ink); }
 	.bar { position: relative; height: 6px; border-radius: 9px; background: var(--sunk); overflow: hidden; }
 	.bar span { position: absolute; inset: 0 auto 0 0; background: var(--c); border-radius: 9px; transform-origin: left; animation: grow 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
 	.bar .proj { opacity: 0.3; }
-	details { margin-top: 8px; font-size: 13px; color: var(--muted); }
+	details { margin-top: auto; font-size: 13px; color: var(--muted); }
 	summary { cursor: pointer; width: fit-content; }
-	details p { margin-top: 8px; max-width: 68ch; white-space: pre-line; }
-	.sched { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 16px; margin: 0; padding-top: 24px; border-top: 1px solid var(--line); font-size: 13.5px; }
+	details p { margin-top: 8px; white-space: pre-line; }
+	.sched { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 18px 0 0; font-size: 13.5px; }
 	dt { color: var(--muted); }
 	dd { margin: 2px 0 0; }
-
-	@keyframes type { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
-	@keyframes caret { 50% { opacity: 0; } }
 	@keyframes grow { from { transform: scaleX(0); } }
-	@media (max-width: 640px) {
-		.row { grid-template-columns: minmax(0, 1fr) auto; padding: 8px 0; }
-		.val { grid-column: 2; grid-row: 1; }
-		.val.last { grid-column: 2; }
-		.bar { grid-column: 1 / -1; grid-row: 2; }
-		.pairs { grid-column: 1 / -1; justify-content: flex-start; }
-		.line { grid-template-columns: minmax(0, 1fr) auto; }
-		.gauge { display: none; }
-	}
+	@media (max-width: 1100px) { .grid { grid-template-columns: 1fr 1fr; } .kpis { grid-template-columns: 1fr 1fr; } }
+	@media (max-width: 640px) { .grid { grid-template-columns: 1fr; } .head form { display: none; } .kpi:first-child { grid-column: 1 / -1; } .kpi .big { font-size: 26px; } }
 </style>

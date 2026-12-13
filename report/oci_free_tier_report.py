@@ -178,8 +178,8 @@ EN: dict[str, str] = {
     "col.amount": "Amount",
     "col.usage": "Used / limit",
     "col.proj": "Proj.",
-    "col.cpu": "CPU %",
-    "col.ram": "RAM %",
+    "col.cpu": "CPU p95",
+    "col.ram": "RAM p95",
     "sec.cost": "Cost",
     "sec.cost_currency": "Cost ({currency})",
     "sec.compute": "Compute",
@@ -196,7 +196,8 @@ EN: dict[str, str] = {
     "row.micro": "E2.1.Micro VMs",
     "row.ocpu_h": "OCPU-h",
     "row.gb_h": "GB-h",
-    "row.block": "Block+boot (GB)",
+    "row.block": "Block+boot capacity (GB)",
+    "col.root_disk": "Disk / (GiB)",
     "row.backups": "Volume backups",
     "row.object": "Object (GB)",
     "row.egress": "Egress MTD (GB)",
@@ -225,7 +226,7 @@ EN: dict[str, str] = {
     "note.a1_hours": "Used {used} / {quota_ocpu} OCPU-h and {used_gb} / {quota_gb} GB-h ({account} quota); the month ends at ~{projected} OCPU-h. Resets on the 1st.",
     "note.a1_hours.unknown": "↳ Account type unknown (subscription not readable), so the stricter Free Tier quota is used; PAYG gets 3,000 / 18,000.",
     "note.storage.over": "Volumes total {total} GB, {over} GB over the free 200 GB — delete or shrink a volume.",
-    "note.storage.full": "200 of 200 GB used — don't add volumes or enlarge the boot volume.",
+    "note.storage.full": "All 200 GB of Always Free volume capacity is allocated. Adding or expanding a volume can incur charges.",
     "note.storage.ok": "{left} GB of the free 200 GB block storage still available.",
     "note.storage.backups": "{n} volume backups — only 5 are free, delete the oldest.",
     "note.storage.object": "Object Storage holds {gb} GB — only 20 GB is free.",
@@ -740,6 +741,38 @@ def collect_network(ctx: Ctx, rep: Report) -> None:
         rep.alerts.append(T("alert.egress_over"))
 
 
+def root_disk_usage() -> tuple[str, str, dict] | None:
+    path = setting("REPORT_ROOT_DISK_PATH")
+    if not path:
+        return None
+    instance_id = (_imds("instance/id") or "").strip()
+    if not instance_id:
+        return None
+    try:
+        fs = os.statvfs(path)
+    except OSError:
+        return None
+    if not fs.f_blocks or not fs.f_frsize:
+        return None
+    used = (fs.f_blocks - fs.f_bfree) * fs.f_frsize
+    total = fs.f_blocks * fs.f_frsize
+    return (
+        instance_id,
+        f"{num(used / GB, 1)} / {num(total / GB, 1)}",
+        {"disk_used_bytes": used, "disk_total_bytes": total},
+    )
+
+
+def idle_usage(percent: float, capacity: float | None, unit: str) -> str:
+    if not math.isfinite(percent):
+        return "n/a"
+    percentage = f"{num(percent, 1)}%"
+    if not capacity or capacity <= 0:
+        return percentage
+    decimals = 0 if float(capacity).is_integer() else 2
+    return f"{num(capacity * percent / 100, 2)} / {num(capacity, decimals)} {unit} ({percentage})"
+
+
 def collect_idle(ctx: Ctx, rep: Report, running: list) -> None:
     mon = ctx.client(oci.monitoring.MonitoringClient)
     now = dt.datetime.now(dt.timezone.utc).replace(minute=0, second=0, microsecond=0)
@@ -750,6 +783,11 @@ def collect_idle(ctx: Ctx, rep: Report, running: list) -> None:
                 p.value for p in s.aggregated_datapoints
             )
     sec = Section("idle", T("sec.idle"), [T("sec.idle_col"), T("col.cpu"), T("col.ram")])
+    disk = root_disk_usage() if running else None
+    if disk and any(i.id == disk[0] for i in running):
+        sec.columns.append(T("col.root_disk"))
+    else:
+        disk = None
     fmt = lambda v: "n/a" if math.isnan(v) else num(v, 1)  # noqa: E731
     notes = [T("note.idle.rule")]
     for i in running:
@@ -776,9 +814,18 @@ def collect_idle(ctx: Ctx, rep: Report, running: list) -> None:
                 )
             else:
                 notes.append(T("note.idle.safe_cpu", name=name, cpu=fmt(cpu), cpu_side=side(cpu)))
-        sec.rows.append(
-            Row([i.display_name, fmt(cpu), fmt(mem)], status, {"cpu_p95": cpu, "mem_p95": mem, "id": i.id})
-        )
+        shape = i.shape_config
+        cells = [
+            name,
+            idle_usage(cpu, shape.ocpus if shape else None, "OCPU"),
+            idle_usage(mem, shape.memory_in_gbs if shape else None, "GB"),
+        ]
+        values = {"cpu_p95": cpu, "mem_p95": mem, "id": i.id}
+        if disk:
+            cells.append(disk[1] if i.id == disk[0] else "")
+            if i.id == disk[0]:
+                values.update(disk[2])
+        sec.rows.append(Row(cells, status, values))
     if not running:
         sec.rows.append(Row([T("row.no_vm"), "", ""], "info"))
     sec.note = " ".join(notes)

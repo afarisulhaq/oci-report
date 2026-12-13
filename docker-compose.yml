@@ -17,8 +17,15 @@ services:
       SETTINGS_KEY: ${SETTINGS_KEY:?set SETTINGS_KEY in .env (openssl rand -base64 32)}
       REPORT_SCRIPT: /opt/oci-report/oci_free_tier_report.py
       PYTHON_BIN: /opt/venv/bin/python
+      REPORT_ROOT_DISK_PATH: /run/host-root-disk
     volumes:
       - appdata:/data
+      - type: bind
+        source: ${REPORT_ROOT_DISK_PROBE:-/etc/hostname}
+        target: /run/host-root-disk
+        read_only: true
+        bind:
+          create_host_path: false
     read_only: true
     tmpfs:
       - /tmp

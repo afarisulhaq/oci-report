@@ -39,6 +39,8 @@ docker compose up -d --build
 
 Cek: `docker compose ps` (harus `healthy`), `docker compose logs -f app`.
 
+Kartu **Idle** menampilkan **Disk /** untuk VM OCI yang menjalankan dashboard. Angkanya adalah ruang terisi dan kapasitas filesystem root dalam GiB. Compose membaca filesystem host lewat bind mount satu file (`/etc/hostname`). Jika file itu berada di filesystem terpisah, set `REPORT_ROOT_DISK_PROBE` di `.env` ke path file yang sudah ada di filesystem root.
+
 Log pertama harus berisi `[preflight] ok`. Kalau tidak, baris `[preflight] ...` menyebut apa yang
 kurang, dan `curl localhost:3000/api/healthz` (di dalam container) menampilkan daftar kodenya:
 

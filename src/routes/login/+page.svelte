@@ -46,6 +46,7 @@
 			<span>OCI Free Tier</span>
 		</div>
 
+		<p class="cmd" aria-hidden="true">$ ssh admin@oci-free-tier<i></i></p>
 		<h1>{data.setup ? 'Buat password admin' : 'Masuk'}</h1>
 		<p class="intro">
 			{#if data.setup}
@@ -109,16 +110,14 @@
 		justify-items: center;
 		gap: 18px;
 		padding: calc(24px + env(safe-area-inset-top, 0px)) 18px calc(40px + env(safe-area-inset-bottom, 0px));
-		background:
-			radial-gradient(60rem 30rem at 50% -10%, var(--accent-soft), transparent 70%),
-			var(--bg);
 	}
 	.panel {
 		width: 100%;
 		max-width: 400px;
-		background: var(--surface);
+		background: color-mix(in oklab, var(--surface) 86%, transparent);
+		backdrop-filter: blur(12px);
 		border: 1px solid var(--line);
-		border-radius: 24px;
+		border-radius: 14px;
 		padding: 30px 28px 28px;
 		box-shadow: 0 20px 50px -24px color-mix(in oklab, var(--accent) 35%, transparent);
 	}
@@ -177,4 +176,7 @@
 		max-width: 360px;
 		text-align: center;
 	}
+	.cmd { font: 13px var(--mono); color: var(--accent); margin-bottom: 10px; }
+	.cmd i { display: inline-block; width: 8px; height: 14px; margin-left: 4px; background: var(--accent); vertical-align: -2px; animation: caret 1.05s step-end infinite; }
+	@keyframes caret { 50% { opacity: 0; } }
 </style>

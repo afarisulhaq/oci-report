@@ -133,21 +133,24 @@
 	</div>
 
 	<div class="status">
-		<span class="orb" aria-hidden="true">
-			{#if tone === 'ok'}
-				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg>
-			{:else if tone === 'info'}
-				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 8v.01M12 11v6" /></svg>
-			{:else}
-				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 7v6M12 17v.01" /></svg>
-			{/if}
-		</span>
 		<div>
 			<h1>{title}</h1>
 			<p class="sub">{subtitle}</p>
 			{#if rep}
 				<p class="when" title={fmtWhen(rep.generated_at)}>Data diambil {fmtRelative(rep.generated_at)}</p>
 			{/if}
+		</div>
+		<div class="term" aria-hidden="true">
+			<div class="term-bar"><i></i><i></i><i></i><span>~/oci-free-tier</span></div>
+			{#key rep?.generated_at}
+				<div class="term-body">
+					<p style="--d:0"><b>$</b> python3 oci_free_tier_report.py</p>
+					{#each tiles as t, n (t.label)}
+						<p style="--d:{n + 1}" data-s={t.s}><em>{t.s === 'ok' || t.s === 'info' ? '✓' : '!'}</em> {t.label}: {t.value} {t.unit ?? ''}</p>
+					{/each}
+					<p style="--d:{tiles.length + 1}"><b>$</b> <u></u></p>
+				</div>
+			{/key}
 		</div>
 	</div>
 
@@ -181,7 +184,7 @@
 		{#each rep.sections as sec (sec.id)}
 			{@const tally = sectionCounts(sec)}
 			{@const bad = (tally.over ?? 0) + (tally.high ?? 0) + (tally.warn ?? 0)}
-			<section class="sec">
+			<section class="sec card">
 				<header class="sec-head">
 					<span class="sec-icon" aria-hidden="true">
 						<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d={ICONS[sec.id] ?? ICONS.other} /></svg>
@@ -327,18 +330,6 @@
 		gap: 16px;
 		margin-top: 22px;
 	}
-	.orb {
-		display: grid;
-		place-items: center;
-		width: 52px;
-		height: 52px;
-		flex: none;
-		border-radius: 18px;
-		background: var(--tone);
-		color: var(--surface);
-		box-shadow: 0 10px 24px -10px var(--tone);
-	}
-	.orb svg { width: 28px; height: 28px; }
 	.hero h1 {
 		font-size: clamp(24px, 3.2vw, 32px);
 		letter-spacing: -0.03em;
@@ -631,13 +622,7 @@
 			gap: 13px;
 			margin-top: 14px;
 		}
-		.orb {
-			width: 46px;
-			height: 46px;
-			border-radius: 15px;
-		}
-		.orb svg { width: 25px; height: 25px; }
-		.hero h1 { font-size: 23px; }
+		.hero h1 { font-size: 28px; }
 		.sub { font-size: 14px; }
 
 		/* Swipeable tiles, Android carousel style */
@@ -668,4 +653,25 @@
 			padding: 16px;
 		}
 	}
+
+	/* ================= terminal ================= */
+	.status { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); align-items: center; gap: 24px; }
+	.hero h1 { font-size: clamp(28px, 4vw, 44px); font-weight: 750; }
+	.hero, .sec, .sched, .tile { border-radius: var(--radius-lg); }
+	.term { border-radius: 12px; overflow: hidden; background: #0a0d11; border: 1px solid #262d36; color: #dfe5ec; font: 13px/1.9 var(--mono); box-shadow: 0 24px 48px -28px #000; }
+	.term-bar { display: flex; align-items: center; gap: 6px; padding: 6px 12px; background: #141a21; color: #9aa3af; font-size: 12px; }
+	.term-bar i { width: 9px; height: 9px; border-radius: 50%; background: #3a434f; }
+	.term-bar span { margin-left: 8px; }
+	.term-body { padding: 12px 14px; }
+	.term p { overflow-wrap: anywhere; animation: type 0.5s steps(30) calc(var(--d) * 0.5s) both; }
+	.term b { color: #3cbfb2; }
+	.term em { font-style: normal; color: #3cbfb2; }
+	.term p[data-s='warn'] em, .term p[data-s='high'] em { color: #e6b450; }
+	.term p[data-s='over'] em, .term p[data-s='error'] em { color: #f97066; }
+	.term u { display: inline-block; width: 8px; height: 15px; vertical-align: -2px; background: #3cbfb2; animation: caret 1.05s step-end infinite; }
+	.bar .used, .mini span { transform-origin: left; animation: grow 0.8s cubic-bezier(0.2, 0.7, 0.2, 1) both; }
+	@keyframes type { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+	@keyframes caret { 50% { opacity: 0; } }
+	@keyframes grow { from { transform: scaleX(0); } }
+	@media (max-width: 960px) { .status { grid-template-columns: minmax(0, 1fr); } }
 </style>

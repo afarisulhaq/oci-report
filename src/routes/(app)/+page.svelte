@@ -19,8 +19,8 @@
 	let rep = $derived(data.report);
 	let worst = $derived(worstStatus(rep));
 	let counts = $derived(countByStatus(rep));
-	let total = $derived(counts.ok + counts.warn + counts.high + counts.over + counts.info);
-	let issues = $derived(counts.warn + counts.high + counts.over);
+	let total = $derived(counts.ok + counts.warn + counts.high + counts.over + counts.info + counts.error);
+	let issues = $derived(counts.warn + counts.high + counts.over + counts.error);
 	let working = $derived(busy || data.running);
 
 	let tone = $derived<Status>(
@@ -43,7 +43,7 @@
 				: rep.alerts.length
 					? `${rep.alerts.length} hal perlu perhatian`
 					: issues
-						? `${issues} item mendekati batas`
+						? `${issues} metrik perlu dicek`
 						: rep.errors.length
 							? 'Sebagian data tidak terbaca'
 							: 'Semua kuota aman'
@@ -59,8 +59,7 @@
 
 	const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
-	// Order non-idle sections into balanced topic pairs so the 2-column grid has zero awkward holes.
-	const SECTION_ORDER = ['compute', 'a1_hours', 'storage', 'other', 'cost', 'network'];
+	const SECTION_ORDER = ['compute', 'a1_hours', 'storage', 'network', 'cost', 'other'];
 
 	let idleSection = $derived<ReportSection | undefined>(rep ? section(rep, 'idle') : undefined);
 
@@ -105,13 +104,12 @@
 		if (hours) {
 			const p = num(hours.values?.projected);
 			const l = num(hours.values?.limit);
-			const u = num(hours.values?.used);
 			if (p !== null && l) {
 				out.push({
 					label: 'Proyeksi jam A1',
 					value: `${Math.round((p / l) * 100)}`,
 					unit: '%',
-					detail: u !== null ? `${fmtNum(u, 0)} / ${fmtNum(l, 0)} OCPU-h` : undefined,
+					detail: `${fmtNum(p, 0)} / ${fmtNum(l, 0)} OCPU-h`,
 					ratio: p / l,
 					s: hours.status
 				});
@@ -124,7 +122,7 @@
 			const l = num(block.values?.limit);
 			if (u !== null && l) {
 				out.push({
-					label: 'Block storage',
+					label: 'Alokasi volume',
 					value: `${Math.round((u / l) * 100)}`,
 					unit: '%',
 					detail: `${fmtNum(u, u < 10 ? 1 : 0)} / ${fmtNum(l, 0)} GB`,
@@ -157,6 +155,15 @@
 		if (v === null || !l) return null;
 		return Math.round((v / l) * 100);
 	};
+
+	function vmUsage(row: ReportRow, index: number) {
+		const values = row.values;
+		const used = num(values?.disk_used_bytes);
+		const capacity = num(values?.disk_total_bytes);
+		const disk = used !== null && capacity ? used / capacity * 100 : null;
+		const percent = [num(values?.cpu_p95), num(values?.mem_p95), disk][index];
+		return percent == null ? null : Math.max(0, Math.min(percent, 100));
+	}
 
 	const flagged = (s: Status) => s === 'warn' || s === 'high' || s === 'over' || s === 'error';
 
@@ -216,19 +223,30 @@
 	<div class="banner {form.ok ? 'is-ok' : 'is-over'}" role="status">{form.message}</div>
 {/if}
 
-<!-- Primary focal point: unified status & key metrics overview -->
+{#key data.run?.id}
 <section class="hero card" data-tone={tone} aria-label="Ringkasan status akun">
-	<div class="hero-verdict">
-		<span class="chip" data-s={tone}>{STATUS_LABEL[tone]}</span>
-		<h2>{title}</h2>
-		<p>{subtitle}</p>
-		{#if !rep}
-			<form method="POST" action="?/refresh" use:enhance={refresh} class="empty-cta">
-				<button class="btn btn-primary" type="submit" disabled={working}>
-					{working ? 'Mengambil data...' : 'Ambil laporan pertama'}
-				</button>
-			</form>
+	<div class="overview">
+		{#if total}
+			<div class="dial" aria-hidden="true">
+				{#each Array(48) as _, index}
+					<i style:--tick={index} class:lit={index < Math.round(counts.ok / total * 48)}></i>
+				{/each}
+				<strong>{counts.ok}<small>/{total}</small></strong>
+				<span>Aman</span>
+			</div>
 		{/if}
+		<div class="hero-verdict">
+			<span class="verdict-label">Status Always Free</span>
+			<h2>{title}</h2>
+			<p>{subtitle}</p>
+			{#if !rep}
+				<form method="POST" action="?/refresh" use:enhance={refresh} class="empty-cta">
+					<button class="btn btn-primary" type="submit" disabled={working}>
+						{working ? 'Mengambil data...' : 'Ambil laporan pertama'}
+					</button>
+				</form>
+			{/if}
+		</div>
 	</div>
 
 	{#if heroMetrics.length}
@@ -280,12 +298,64 @@
 {/if}
 
 {#if rep}
-	<!-- Balanced 2-column quota ledger (6 regular sections = 3 clean full rows, zero orphan gaps) -->
+	{#if idleSection}
+		{@const idleTally = sectionCounts(idleSection)}
+		{@const idleBad = (idleTally.over ?? 0) + (idleTally.high ?? 0) + (idleTally.warn ?? 0)}
+		<section class="card idle-band" aria-label="Aktivitas VM">
+			<header class="panel-head">
+				<div>
+					<h2>Aktivitas VM</h2>
+					<p class="band-sub">CPU dan RAM menunjukkan p95 selama 7 hari. {#if idleSection.rows.some(row => row.values?.disk_total_bytes)}Disk menunjukkan pemakaian saat laporan diambil.{/if}</p>
+				</div>
+				{#if idleBad}
+					<span class="chip" data-s={idleTally.over ? 'over' : idleTally.high ? 'high' : 'warn'}>
+						{idleBad} perlu dicek
+					</span>
+				{/if}
+			</header>
+
+			<div class="idle-list">
+				{#each idleSection.rows as row, ri (ri)}
+					<div class="idle-row" data-s={row.status}>
+						<div class="idle-name">
+							<span class="mono-id">{row.cells[0]?.replace(/^·\s*/, '')}</span>
+							<span class="chip" data-s={row.status}>{STATUS_LABEL[row.status]}</span>
+						</div>
+						<div class="idle-stats">
+							{#each row.cells.slice(1) as cell, ci (ci)}
+								{#if cell}
+									{@const usage = vmUsage(row, ci)}
+									<div class="idle-stat">
+										<span class="idle-k">{idleSection.columns[ci + 1]}</span>
+										<strong class="idle-v num">{cell}</strong>
+										{#if usage !== null}
+											<div class="gauge" aria-hidden="true">
+												<span class="gauge-fill" style:width={usage + '%'}></span>
+											</div>
+										{/if}
+									</div>
+								{/if}
+							{/each}
+						</div>
+					</div>
+				{/each}
+			</div>
+
+			{#if idleSection.note}
+				<details class="sec-note">
+					<summary>Aturan reklamasi idle OCI</summary>
+					<p>{idleSection.note}</p>
+				</details>
+			{/if}
+		</section>
+	{/if}
+
+	{#if quotaSections.length}<h2 class="quota-title">Rincian kuota</h2>{/if}
 	<div class="quota-grid">
-		{#each quotaSections as sec (sec.id)}
+		{#each quotaSections as sec, index (sec.id)}
 			{@const tally = sectionCounts(sec)}
 			{@const bad = (tally.over ?? 0) + (tally.high ?? 0) + (tally.warn ?? 0)}
-			<section class="card panel">
+			<section class="card panel" style:--index={index} data-section={sec.id}>
 				<header class="panel-head">
 					<h2>{sec.title}</h2>
 					{#if bad}
@@ -363,57 +433,10 @@
 		{/each}
 	</div>
 
-	<!-- Distinct full-width Infrastructure Activity Band (breaks grid monotony cleanly) -->
-	{#if idleSection}
-		{@const idleTally = sectionCounts(idleSection)}
-		{@const idleBad = (idleTally.over ?? 0) + (idleTally.high ?? 0) + (idleTally.warn ?? 0)}
-		<section class="card idle-band" aria-label={idleSection.title}>
-			<header class="panel-head">
-				<div>
-					<h2>{idleSection.title}</h2>
-					<p class="band-sub">Pemantauan aktivitas VM agar tidak dihentikan otomatis oleh OCI karena idle.</p>
-				</div>
-				{#if idleBad}
-					<span class="chip" data-s={idleTally.over ? 'over' : idleTally.high ? 'high' : 'warn'}>
-						{idleBad} perlu dicek
-					</span>
-				{:else}
-					<span class="panel-ok">Aktif</span>
-				{/if}
-			</header>
 
-			<div class="idle-list">
-				{#each idleSection.rows as row, ri (ri)}
-					<div class="idle-row" data-s={row.status}>
-						<div class="idle-name">
-							<span class="mono-id">{row.cells[0]?.replace(/^·\s*/, '')}</span>
-							<span class="chip" data-s={row.status}>{STATUS_LABEL[row.status]}</span>
-						</div>
-						<div class="idle-stats">
-							{#each row.cells.slice(1) as cell, ci (ci)}
-								{#if cell}
-									<div class="idle-stat">
-										<span class="idle-k">{idleSection.columns[ci + 1]}</span>
-										<strong class="idle-v num">{cell}</strong>
-									</div>
-								{/if}
-							{/each}
-						</div>
-					</div>
-				{/each}
-			</div>
-
-			{#if idleSection.note}
-				<details class="sec-note">
-					<summary>Aturan reklamasi idle OCI</summary>
-					<p>{idleSection.note}</p>
-				</details>
-			{/if}
-		</section>
-	{/if}
 {/if}
 
-<!-- Structured schedule & delivery strip -->
+{/key}
 <section class="card sched-bar" aria-label="Jadwal dan pengiriman laporan">
 	<dl class="sched-grid">
 		<div>
@@ -487,22 +510,65 @@
 		opacity: 0.9;
 	}
 
-	/* ---------------- hero focal point */
 	.hero {
+		--ink: #f5fbff;
+		--muted: #b9cbdb;
+		--line: #385064;
+		--line-2: #304658;
+		--sunk: #35495e;
+		--ok: #60e9c4;
+		--warn: #ffce74;
+		--high: #ffac70;
+		--over: #ff9292;
+		--info: #c5d2e5;
 		display: grid;
-		grid-template-columns: minmax(260px, 1.15fr) minmax(0, 1.85fr);
-		gap: 24px;
-		padding: 24px 26px;
-		margin-bottom: 18px;
+		grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.8fr);
 		align-items: center;
+		gap: 26px;
+		color: var(--ink);
+		background: radial-gradient(ellipse at 0 100%, #12494c, transparent 53%), #102236;
+		border-color: #274255;
+		border-radius: 20px;
+		padding: 28px;
+		margin-bottom: 18px;
 	}
-	.hero[data-tone="high"] {
-		border-color: color-mix(in oklab, var(--high) 42%, var(--line));
+	.hero:has(.overview:only-child) { grid-template-columns: 1fr; }
+	.overview {
+		display: flex;
+		align-items: center;
+		gap: 22px;
 	}
-	.hero[data-tone="over"],
-	.hero[data-tone="error"] {
-		border-color: color-mix(in oklab, var(--over) 48%, var(--line));
+	.dial {
+		position: relative;
+		display: grid;
+		place-content: center;
+		text-align: center;
+		flex: none;
+		width: 112px;
+		aspect-ratio: 1;
 	}
+	.dial i {
+		position: absolute;
+		inset: 0;
+		transform: rotate(calc(var(--tick) * 7.5deg));
+	}
+	.dial i::before {
+		content: '';
+		display: block;
+		margin: auto;
+		width: 3px;
+		height: 12%;
+		border-radius: 4px;
+		background: #597081;
+	}
+	.dial .lit::before { background: var(--ok); }
+	.dial strong { font: 700 28px/1.1 var(--display); }
+	.dial small { font-size: 16px; color: var(--muted); }
+	.dial span, .verdict-label { font-size: 13px; font-weight: 600; color: var(--ok); }
+	.hero[data-tone="high"] .verdict-label { color: var(--high); }
+	.hero[data-tone="warn"] .verdict-label { color: var(--warn); }
+	.hero[data-tone="over"] .verdict-label { color: var(--over); }
+	.quota-title { margin: 26px 0 14px; font-size: 21px; }
 	.hero-verdict {
 		display: grid;
 		gap: 8px;
@@ -524,7 +590,7 @@
 
 	.hero-metrics {
 		display: grid;
-		grid-template-columns: repeat(3, minmax(0, 1fr));
+		grid-template-columns: repeat(auto-fit, minmax(min(115px, 100%), 1fr));
 		border-left: 1px solid var(--line);
 		padding-left: 24px;
 		gap: 20px;
@@ -630,7 +696,7 @@
 		opacity: 0.28;
 	}
 
-	/* ---------------- balanced 2-column quota ledger */
+
 	.quota-grid {
 		display: grid;
 		grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -664,7 +730,7 @@
 		display: grid;
 	}
 	.row {
-		--c: var(--ok);
+		--c: var(--panel-color, var(--accent));
 		display: grid;
 		gap: 8px;
 		padding: 13px 0;
@@ -941,7 +1007,59 @@
 	}
 
 	/* ---------------- responsive breakpoints */
-	@media (max-width: 1040px) {
+	.panel[data-section="a1_hours"] { --panel-color: #8084e7; }
+	.panel[data-section="network"] { --panel-color: #438ee1; }
+	.panel[data-section="storage"] { --panel-color: #d99035; }
+	.panel-head h2 { font-size: 18px; }
+	.panel-ok { display: inline-flex; align-items: center; gap: 6px; }
+	.panel-ok::before {
+		content: '';
+		width: 7px;
+		height: 7px;
+		background: currentColor;
+		border-radius: 50%;
+	}
+	.idle-stat { --c: var(--accent); }
+	.idle-stat:nth-child(2) { --c: #8286e8; }
+	.idle-stat:nth-child(3) { --c: #469be1; }
+	.idle-stat .gauge { height: 5px; margin-top: 7px; }
+	.idle-stats { align-items: stretch; }
+	.idle-v { align-self: end; }
+	.metric-head { flex-wrap: wrap; }
+	.metric-d { overflow-wrap: anywhere; }
+	@media (min-width: 1310px) {
+		.quota-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.hero, .idle-band, .panel {
+			animation: arrive 480ms cubic-bezier(.2,.8,.25,1) backwards;
+		}
+		.idle-band { animation-delay: 70ms; }
+		.panel {
+			animation-delay: calc(120ms + var(--index) * 50ms);
+			transition: transform 220ms ease, border-color 220ms ease;
+		}
+		.dial i::before {
+			animation: tick-in 320ms ease backwards;
+			animation-delay: calc(var(--tick) * 14ms);
+		}
+		.gauge-fill, .gauge-proj {
+			transform-origin: left;
+			animation: measure 850ms cubic-bezier(.2,.78,.2,1) 180ms backwards;
+		}
+		@media (hover: hover) {
+			.panel:hover {
+				transform: translateY(-3px);
+				border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
+			}
+		}
+	}
+	@keyframes arrive { from { opacity: 0; transform: translateY(14px); } }
+	@keyframes tick-in { from { opacity: 0; transform: translateY(6px) scaleY(.3); } }
+	@keyframes measure { from { transform: scaleX(0); } }
+
+	@media (max-width: 1190px) {
+		.idle-row { grid-template-columns: 1fr; }
 		.hero {
 			grid-template-columns: 1fr;
 			gap: 20px;
@@ -975,18 +1093,33 @@
 			grid-template-columns: 1fr;
 		}
 		.idle-row {
-			grid-template-columns: 1fr;
 			gap: 10px;
 		}
 	}
 
 	@media (max-width: 580px) {
+		.dial { width: 84px; }
+		.dial strong { font-size: 21px; }
+		.dial small, .dial span { font-size: 12px; }
+		.overview { gap: 14px; }
 		.hero {
 			padding: 18px;
 		}
 		.hero-metrics {
 			grid-template-columns: 1fr;
-			gap: 14px;
+			gap: 12px;
+		}
+		.metric {
+			display: grid;
+			grid-template-columns: 1fr auto;
+			align-items: center;
+			gap: 4px 10px;
+		}
+		.metric-v { grid-area: 1 / 2 / 3; }
+		.metric-v strong { font-size: 23px; }
+		.metric .gauge { display: none; }
+		.idle-stats {
+			grid-template-columns: 1fr;
 		}
 		.metric + .metric {
 			border-left: 0;

@@ -1,16 +1,16 @@
 :root {
-	/* Raw palette tokens: Warm Alabaster (light) & Warm Obsidian (dark) */
-	--bg-light: #f6f5f1;
-	--bg-dark: #111214;
+	/* Raw palette tokens: Cloud and midnight */
+	--bg-light: #f2f5f8;
+	--bg-dark: #0b111b;
 
 	--surface-light: #ffffff;
-	--surface-dark: #181a1e;
+	--surface-dark: #121d2b;
 
-	--surface-2-light: #fbfaf7;
-	--surface-2-dark: #1d2026;
+	--surface-2-light: #f7f9fc;
+	--surface-2-dark: #192638;
 
-	--sunk-light: #eeece6;
-	--sunk-dark: #22252b;
+	--sunk-light: #e7edf3;
+	--sunk-dark: #253447;
 
 	--ink-light: #17181c;
 	--ink-dark: #eceef2;
@@ -21,30 +21,30 @@
 	--muted-light: #575c68;
 	--muted-dark: #949ba8;
 
-	--line-light: #e2dfd7;
-	--line-dark: #282c34;
+	--line-light: #dce4ed;
+	--line-dark: #29394e;
 
-	--line-2-light: #edeae3;
-	--line-2-dark: #21252c;
+	--line-2-light: #e8edf3;
+	--line-2-dark: #203045;
 
 	--input-border-light: #858994;
 	--input-border-dark: #646c7c;
 
-	/* Deliberate brand accent: OCI Terracotta */
-	--accent-light: #b83d0b;
-	--accent-dark: #f07b48;
+	/* Deliberate brand accent: Teal */
+	--accent-light: #006e68;
+	--accent-dark: #5ee1c1;
 
-	--accent-hover-light: #9a3108;
-	--accent-hover-dark: #f59062;
+	--accent-hover-light: #005953;
+	--accent-hover-dark: #90eed5;
 
 	--accent-ink-light: #ffffff;
-	--accent-ink-dark: #111214;
+	--accent-ink-dark: #0b111b;
 
-	--accent-soft-light: #fceee7;
-	--accent-soft-dark: #2d1b14;
+	--accent-soft-light: #dcf5ee;
+	--accent-soft-dark: #123732;
 
-	--accent-soft-ink-light: #9a3108;
-	--accent-soft-ink-dark: #f69468;
+	--accent-soft-ink-light: #005953;
+	--accent-soft-ink-dark: #7ce7cb;
 
 	/* Functional semantic status tokens (all >= 4.5:1 AA verified) */
 	--ok-light: #0f663e;
@@ -316,7 +316,7 @@ a:hover {
 }
 
 .wrap {
-	max-width: 1120px;
+	max-width: 1330px;
 	margin: 0 auto;
 	padding: 0 clamp(16px, 2.8vw, 36px);
 }

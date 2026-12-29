@@ -16,6 +16,11 @@ folder `skills/oci-free-tier-report/`, agar dashboard bisa di-deploy dari satu r
   `SKILL.md`. Dashboard tidak memakai cron, venv host, atau `oci_free_tier_report.conf` —
   jadwal ditangani scheduler di dalam app dan setting dikirim lewat environment.
 
+## Perubahan lokal
+
+- Mode senyap (`REPORT_QUIET=1`) juga berlaku saat memakai `--to`: kalau semua aman, hanya `web` yang
+  ditulis. `sync-report.sh` akan menimpanya selama perubahan ini belum masuk ke repo asal.
+
 ## Kenapa disalin, bukan mount atau submodule
 
 - **Mount dari host** mengharuskan checkout kedua di VM, dan kalau foldernya belum ada Docker

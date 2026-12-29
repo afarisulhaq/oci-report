@@ -8,7 +8,7 @@ export const POST = async ({ url }) => {
 	const { rpID } = relyingParty(url);
 	const options = await generateAuthenticationOptions({
 		rpID,
-		userVerification: 'preferred',
+		userVerification: 'required',
 		allowCredentials: list.map((p) => ({
 			id: p.credential_id,
 			transports: p.transports ? (p.transports.split(',') as never[]) : undefined

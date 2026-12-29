@@ -3,7 +3,7 @@ import type { Actions, PageServerLoad } from './$types';
 import { getSetting, publicSettings, setSetting } from '$lib/server/settings';
 import { isValidCron } from '$lib/cron';
 import { hashPassword, endAllSessions, getUser } from '$lib/server/auth';
-import { passkeys, removePasskey } from '$lib/server/webauthn';
+import { passkeys, removePasskey, renamePasskey } from '$lib/server/webauthn';
 import { sendTelegramImage, sendWaImage, testTelegram, testWa, waBaseUrl, type TestOutcome } from '$lib/server/deliver';
 import { latest, reportImage } from '$lib/server/report';
 
@@ -124,6 +124,13 @@ export const actions: Actions = {
 		return { saved: true, message: 'Semua sesi dikeluarkan.' };
 	},
 
+	'rename-passkey': async ({ request }) => {
+		const f = await request.formData();
+		const name = String(f.get('name') ?? '').trim().slice(0, 40);
+		if (!name) return fail(400, { error: 'Nama passkey tidak boleh kosong.' });
+		renamePasskey(Number(f.get('id')), name);
+		return { saved: true, message: 'Nama passkey diperbarui.' };
+	},
 	'remove-passkey': async ({ request }) => {
 		const f = await request.formData();
 		removePasskey(Number(f.get('id')));

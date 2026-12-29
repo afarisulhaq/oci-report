@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import { invalidateAll } from '$app/navigation';
-	import { startRegistration } from '@simplewebauthn/browser';
+	import { deviceName, passkeyMessage, postJson } from '$lib/passkey';
+	import { fmtWhen } from '$lib/report-view';
+	import { startRegistration, type PublicKeyCredentialCreationOptionsJSON } from '@simplewebauthn/browser';
 	import type { ActionData, PageData } from './$types';
 	import {
 		getSystemTheme,
@@ -15,6 +17,7 @@
 	let busy = $state('');
 	let passkeyMsg = $state('');
 	let passkeyErr = $state('');
+	let renaming = $state(0);
 	let scheduleDraft = $derived(data.settings.schedule);
 	let timezoneDraft = $derived(data.settings.timezone);
 	let nextRunPreview = $state('');
@@ -38,22 +41,13 @@
 		passkeyErr = '';
 		passkeyMsg = '';
 		try {
-			const options = await fetch('/api/passkey/register-options', { method: 'POST' }).then((r) => r.json());
-			const credential = await startRegistration({ optionsJSON: options.options });
-			const res = await fetch('/api/passkey/register-verify', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({
-					challengeId: options.challengeId,
-					response: credential,
-					name: navigator.platform || 'passkey'
-				})
-			});
-			if (!res.ok) throw new Error((await res.json()).message ?? 'Passkey ditolak');
+			const { options, challengeId } = await postJson<{ options: PublicKeyCredentialCreationOptionsJSON; challengeId: string }>('/api/passkey/register-options');
+			const response = await startRegistration({ optionsJSON: options });
+			await postJson('/api/passkey/register-verify', { challengeId, response, name: await deviceName() });
 			passkeyMsg = 'Passkey berhasil ditambahkan.';
 			await invalidateAll();
 		} catch (e) {
-			passkeyErr = (e as Error).message;
+			passkeyErr = passkeyMessage(e);
 		}
 	}
 
@@ -62,6 +56,11 @@
 		{ id: 'light', label: 'Terang', desc: 'Latar hangat dan terang' },
 		{ id: 'dark', label: 'Gelap', desc: 'Latar redup untuk malam' }
 	];
+
+	const rename = () => async ({ update }: { update: (opts?: { reset?: boolean }) => Promise<void> }) => {
+		await update({ reset: false });
+		renaming = 0;
+	};
 
 	const submit = (tag: string) => () => {
 		busy = tag;
@@ -297,7 +296,7 @@
 		<div class="pk-head">
 			<div>
 				<p class="pk-title">Passkey</p>
-				<p class="hint pk-sub">Masuk cepat dengan Face ID, Touch ID, atau kunci keamanan perangkat.</p>
+				<p class="hint pk-sub">Masuk cepat dengan sidik jari, wajah, atau PIN perangkat.</p>
 			</div>
 			<button class="btn btn-tonal" type="button" onclick={addPasskey}>Tambah passkey</button>
 		</div>
@@ -305,11 +304,21 @@
 			<ul class="pk-list">
 				{#each data.passkeys as pk (pk.id)}
 					<li>
-						<span>{pk.name}</span>
-						<form method="POST" action="?/remove-passkey" use:enhance={submit('pk')}>
-							<input type="hidden" name="id" value={pk.id} />
-							<button class="btn btn-ghost small" type="submit">Hapus</button>
-						</form>
+						{#if renaming === pk.id}
+							<form class="pk-rename" method="POST" action="?/rename-passkey" use:enhance={rename}>
+								<input type="hidden" name="id" value={pk.id} />
+								<input name="name" value={pk.name} maxlength="40" required aria-label="Nama passkey" />
+								<button class="btn small" type="submit">Simpan</button>
+								<button class="btn btn-ghost small" type="button" onclick={() => (renaming = 0)}>Batal</button>
+							</form>
+						{:else}
+							<span class="pk-name">{pk.name}<small>Ditambahkan {fmtWhen(pk.created_at, data.settings.timezone)}</small></span>
+							<button class="btn btn-ghost small" type="button" onclick={() => (renaming = pk.id)}>Ganti nama</button>
+							<form method="POST" action="?/remove-passkey" use:enhance={submit('pk')}>
+								<input type="hidden" name="id" value={pk.id} />
+								<button class="btn btn-ghost small" type="submit">Hapus</button>
+							</form>
+						{/if}
 					</li>
 				{/each}
 			</ul>
@@ -463,6 +472,27 @@
 		margin-top: 12px;
 		margin-bottom: 0;
 	}
+	.pk-name {
+		flex: 1;
+		min-width: 0;
+		overflow-wrap: anywhere;
+	}
+	.pk-name small {
+		display: block;
+		font-size: 12.5px;
+		color: var(--muted);
+	}
+	.pk-rename {
+		display: flex;
+		flex: 1;
+		flex-wrap: wrap;
+		gap: 8px;
+	}
+	.pk-rename input[name='name'] {
+		flex: 1 1 180px;
+		width: auto;
+		min-width: 0;
+	}
 	.pk-list {
 		list-style: none;
 		margin: 0;
@@ -479,6 +509,24 @@
 		padding: 6px 6px 6px 14px;
 		font-size: 14px;
 		font-weight: 550;
+	}
+	@media (max-width: 560px) {
+		.pk-list li {
+			flex-wrap: wrap;
+			justify-content: flex-start;
+			gap: 4px;
+			padding: 12px 14px;
+		}
+		.pk-name,
+		.pk-rename input[name='name'] {
+			flex: 1 1 100%;
+		}
+		.pk-list .btn-ghost {
+			padding: 0 12px;
+		}
+		.pk-name + .btn-ghost {
+			margin-left: -12px;
+		}
 	}
 	.pk-list li + li {
 		border-top: 1px solid var(--line-2);

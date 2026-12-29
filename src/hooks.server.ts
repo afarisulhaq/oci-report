@@ -7,7 +7,15 @@ import { logPreflight } from '$lib/server/preflight';
 logPreflight();
 startScheduler();
 
-const PUBLIC = new Set(['/login', '/api/healthz', '/manifest.webmanifest', '/favicon.svg']);
+const PUBLIC = new Set([
+	'/login',
+	'/api/healthz',
+	'/manifest.webmanifest',
+	'/favicon.svg',
+	// Signing in with a passkey happens before there is a session. Registering one still needs it.
+	'/api/passkey/login-options',
+	'/api/passkey/login-verify'
+]);
 
 // The page CSP is emitted by SvelteKit (kit.csp) so inline scripts get a nonce.
 
@@ -19,7 +27,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 
 	const path = event.url.pathname;
 	if (!user && !PUBLIC.has(path) && !path.startsWith('/_app/')) {
-		if (path.startsWith('/api/')) return new Response('unauthorized', { status: 401 });
+		if (path.startsWith('/api/')) return Response.json({ message: 'Sesi berakhir. Muat ulang halaman, lalu masuk lagi.' }, { status: 401 });
 		redirect(303, `/login?next=${encodeURIComponent(path)}`);
 	}
 	if (user && path === '/login') redirect(303, '/');

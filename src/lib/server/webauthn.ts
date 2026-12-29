@@ -67,6 +67,10 @@ export function updateCounter(credentialId: string, counter: number) {
 	);
 }
 
+export function renamePasskey(id: number, name: string) {
+	db.prepare('UPDATE passkey SET name = ? WHERE id = ?').run(name, id);
+}
+
 export function removePasskey(id: number) {
 	db.prepare('DELETE FROM passkey WHERE id = ?').run(id);
 }

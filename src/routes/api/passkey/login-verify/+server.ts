@@ -32,7 +32,7 @@ export const POST = async ({ request, url, cookies, locals }) => {
 			counter: passkey.counter,
 			transports: passkey.transports ? (passkey.transports.split(',') as never[]) : undefined
 		}
-	});
+	}).catch((e: Error) => error(400, `Passkey ditolak: ${e.message}`));
 	if (!result.verified) error(400, 'Passkey ditolak.');
 
 	updateCounter(passkey.credential_id, result.authenticationInfo.newCounter);

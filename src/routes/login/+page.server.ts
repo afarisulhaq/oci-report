@@ -25,9 +25,12 @@ function cookieOpts(url: URL) {
 	};
 }
 
+/** Only paths on this site: the value comes from the address bar. */
+const safeNext = (next: string | null) => (next && /^\/(?![/\\])/.test(next) ? next : '/');
+
 export const load: PageServerLoad = async ({ url }) => ({
 	setup: userCount() === 0,
-	next: url.searchParams.get('next') ?? '/',
+	next: safeNext(url.searchParams.get('next')),
 	passkeys: passkeys().length
 });
 
@@ -63,6 +66,6 @@ export const actions: Actions = {
 			startSession(user!.id, request.headers.get('user-agent') ?? '', locals.ip),
 			cookieOpts(url)
 		);
-		redirect(303, next.startsWith('/') && !next.startsWith('//') ? next : '/');
+		redirect(303, safeNext(next));
 	}
 };

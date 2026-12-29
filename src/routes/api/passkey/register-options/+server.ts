@@ -12,7 +12,7 @@ export const POST = async ({ url, locals }) => {
 		userDisplayName: locals.user.username,
 		userID: new TextEncoder().encode(String(locals.user.id)),
 		attestationType: 'none',
-		authenticatorSelection: { residentKey: 'preferred', userVerification: 'preferred' },
+		authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
 		excludeCredentials: passkeys().map((p) => ({
 			id: p.credential_id,
 			transports: p.transports ? (p.transports.split(',') as never[]) : undefined

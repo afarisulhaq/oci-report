@@ -1,32 +1,27 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
-	import { startAuthentication } from '@simplewebauthn/browser';
-	import { invalidateAll } from '$app/navigation';
+	import { startAuthentication, type PublicKeyCredentialRequestOptionsJSON } from '@simplewebauthn/browser';
 	import type { ActionData, PageData } from './$types';
+	import { passkeyMessage, postJson } from '$lib/passkey';
 	import { toggleTheme } from '$lib/theme.svelte';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 	let busy = $state(false);
 	let passkeyError = $state('');
 
+	let asking = $state(false);
+
 	async function passkeyLogin() {
 		passkeyError = '';
-		busy = true;
+		asking = true;
 		try {
-			const options = await fetch('/api/passkey/login-options', { method: 'POST' }).then((r) => r.json());
-			const assertion = await startAuthentication({ optionsJSON: options.options });
-			const res = await fetch('/api/passkey/login-verify', {
-				method: 'POST',
-				headers: { 'content-type': 'application/json' },
-				body: JSON.stringify({ challengeId: options.challengeId, response: assertion })
-			});
-			if (!res.ok) throw new Error((await res.json()).message ?? 'Passkey ditolak');
-			await invalidateAll();
+			const { options, challengeId } = await postJson<{ options: PublicKeyCredentialRequestOptionsJSON; challengeId: string }>('/api/passkey/login-options');
+			const response = await startAuthentication({ optionsJSON: options });
+			await postJson('/api/passkey/login-verify', { challengeId, response });
 			location.href = data.next;
 		} catch (e) {
-			passkeyError = (e as Error).message;
-		} finally {
-			busy = false;
+			passkeyError = passkeyMessage(e);
+			asking = false;
 		}
 	}
 </script>
@@ -109,15 +104,17 @@
 				<div class="banner is-over" role="alert">{passkeyError}</div>
 			{/if}
 
-			<button class="btn btn-primary wide" type="submit" disabled={busy}>
+			<button class="btn btn-primary wide" type="submit" disabled={busy || asking}>
 				{busy ? 'Memeriksa...' : data.setup ? 'Buat & masuk' : 'Masuk'}
 			</button>
 		</form>
 
 		{#if !data.setup && data.passkeys > 0}
-			<div class="or"><span>atau</span></div>
-			<button class="btn wide" type="button" onclick={passkeyLogin} disabled={busy}>
-				Masuk dengan passkey
+			<button class="btn wide passkey" type="button" onclick={passkeyLogin} disabled={busy || asking}>
+				<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+					<path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4" /><path d="M14 13.12c0 2.38 0 6.38-1 8.88" /><path d="M17.29 21.02c.12-.6.43-2.3.5-3.02" /><path d="M2 12a10 10 0 0 1 18-6" /><path d="M2 16h.01" /><path d="M21.8 16c.2-2 .131-5.354 0-6" /><path d="M5 19.5C5.5 18 6 15 6 12a6 6 0 0 1 .34-2" /><path d="M8.65 22c.21-.66.45-1.32.57-2" /><path d="M9 6.8a6 6 0 0 1 9 5.2v2" />
+				</svg>
+				{asking ? 'Menunggu passkey...' : 'Masuk dengan passkey'}
 			</button>
 		{/if}
 	</div>
@@ -190,20 +187,21 @@
 		min-height: 50px;
 		font-size: 15px;
 	}
-	.or {
-		display: flex;
-		align-items: center;
-		gap: 12px;
-		margin: 16px 0;
-		color: var(--muted);
-		font-size: 12.5px;
+	.passkey {
+		margin-top: 14px;
+		gap: 10px;
+		background: transparent;
+		border: 1px solid var(--line);
+		color: var(--ink-2, var(--ink));
+		font-weight: 600;
 	}
-	.or::before,
-	.or::after {
-		content: "";
-		flex: 1;
-		height: 1px;
-		background: var(--line);
+	.passkey:hover:not(:disabled) {
+		background: var(--selected);
+	}
+	.passkey svg {
+		width: 21px;
+		height: 21px;
+		flex: none;
 	}
 	.foot {
 		max-width: 360px;

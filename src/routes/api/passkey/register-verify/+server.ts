@@ -19,7 +19,7 @@ export const POST = async ({ request, url, locals }) => {
 		expectedOrigin: origin,
 		expectedRPID: rpID,
 		requireUserVerification: true
-	});
+	}).catch((e: Error) => error(400, `Passkey ditolak: ${e.message}`));
 	if (!result.verified || !result.registrationInfo) error(400, 'Passkey tidak bisa diverifikasi.');
 
 	const { credential } = result.registrationInfo;
@@ -28,7 +28,7 @@ export const POST = async ({ request, url, locals }) => {
 		public_key: credential.publicKey,
 		counter: credential.counter,
 		transports: (credential.transports ?? []).join(','),
-		name: (name ?? 'passkey').slice(0, 40)
+		name: String(name ?? '').trim().slice(0, 40) || 'Passkey'
 	});
 	return json({ ok: true });
 };

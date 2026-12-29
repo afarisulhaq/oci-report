@@ -234,7 +234,7 @@
 		<div class="field">
 			<label for="wa_gateway_url">URL gateway</label>
 			<input id="wa_gateway_url" name="wa_gateway_url" type="text" value={data.settings.wa_gateway_url} spellcheck="false" />
-			<p class="hint">Cukup tulis base URL gateway (mis. <code>https://wa-gateway.example.com/api/gateway</code>); endpoint <code>/send/message</code> ditambahkan otomatis.</p>
+			<p class="hint">Cukup tulis base URL gateway (mis. <code>https://wa-gateway.example.com/api/gateway</code>); <code>/send/message</code> untuk teks dan <code>/send/image</code> untuk gambar ditambahkan otomatis.</p>
 		</div>
 		<div class="grid2">
 			<div class="field">

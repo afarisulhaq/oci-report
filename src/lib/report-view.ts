@@ -274,3 +274,14 @@ export function vmViews(rep: ReportData | null): VmView[] {
 			};
 		});
 }
+
+/** What a free slot says under its blocks. */
+export function slotCaption(r: ReportRow): string {
+	const n = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+	const used = n(r.values?.used);
+	const limit = n(r.values?.limit);
+	if (used > limit) return `${fmtNum(used)} dari ${fmtNum(limit)}, bisa ditagih`;
+	if (!used) return 'Belum dipakai';
+	const left = limit - used;
+	return left === 0 ? 'Penuh, tetap gratis' : `Sisa ${fmtNum(left, Number.isInteger(left) ? 0 : 1)} dari ${fmtNum(limit)}`;
+}

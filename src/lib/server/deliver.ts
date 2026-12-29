@@ -249,15 +249,22 @@ export async function sendTelegramImage(token: string, chat: string, png: Buffer
 export async function sendWaImage(o: WaOptions, png: Buffer, caption: string): Promise<TestOutcome> {
 	const headers: Record<string, string> = { authorization: `Bearer ${o.token.trim()}` };
 	if (o.device.trim()) headers['x-device-id'] = o.device.trim();
-	const form = new FormData();
-	form.set('phone', o.to.trim());
-	form.set('caption', caption);
-	// The gateway's schema lists both as required, same as for text.
-	form.set('is_forwarded', 'false');
-	form.set('allow_reshare', 'false');
-	form.set('image', pngFile(png));
+	const post = (flags: boolean) => {
+		const form = new FormData();
+		form.set('phone', o.to.trim());
+		form.set('caption', caption);
+		form.set('image', pngFile(png));
+		if (flags) {
+			form.set('is_forwarded', 'false');
+			form.set('allow_reshare', 'false');
+		}
+		return upload(`${waBaseUrl(o.url)}/send/image`, form, headers);
+	};
 	try {
-		const r = await upload(`${waBaseUrl(o.url)}/send/image`, form, headers);
+		// The schema wants real booleans, which multipart cannot carry: "false" arrives as text. Both
+		// fields default to false, so leave them out, and send them only to a gateway that insists.
+		let r = await post(false);
+		if (r.status === 400) r = await post(true);
 		if (r.status === 404) return { ok: false, message: 'gambar WhatsApp gagal: gateway tidak punya endpoint /send/image (HTTP 404)' };
 		if (r.status >= 300) return { ok: false, message: `gambar WhatsApp gagal (HTTP ${r.status}): ${r.body}` };
 		return { ok: true, message: 'gambar terkirim ke WhatsApp' };

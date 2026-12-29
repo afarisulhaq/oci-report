@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import type { ActionData, PageData } from './$types';
-	import { fmtNum, fmtRelative, fmtWhen, hoursAdvice, needsAttention, section, verdict, vmViews } from '$lib/report-view';
+	import { fmtNum, fmtRelative, fmtWhen, hoursAdvice, needsAttention, section, slotCaption, verdict, vmViews } from '$lib/report-view';
 	import type { ReportRow } from '$lib/types';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -56,14 +56,6 @@
 
 	const CHANNEL: Record<string, string> = { telegram: 'Telegram', wa: 'WhatsApp' };
 	let sentTo = $derived(data.channels.filter((c) => CHANNEL[c]).map((c) => CHANNEL[c]).join(' dan '));
-
-	function slotCaption(r: ReportRow): string {
-		const u = used(r);
-		const l = limit(r);
-		if (u > l) return `${fmtNum(u)} dari ${fmtNum(l)}, bisa ditagih`;
-		if (!u) return 'Belum dipakai';
-		return u === l ? 'Penuh, tetap gratis' : `Sisa ${fmtNum(l - u, Number.isInteger(l - u) ? 0 : 1)} dari ${fmtNum(l)}`;
-	}
 
 	const refresh = () => {
 		busy = true;

@@ -222,3 +222,43 @@ export async function testWa(o: WaOptions): Promise<TestOutcome> {
 	}
 	return { ok: true, message: `Pesan uji terkirim ke ${to}.` };
 }
+
+/** Multipart upload; the runtime sets the boundary, so no content-type here. */
+async function upload(url: string, form: FormData, headers: Record<string, string> = {}): Promise<{ status: number; body: string }> {
+	const res = await fetch(url, { method: 'POST', headers, body: form, signal: AbortSignal.timeout(TIMEOUT_MS * 2) });
+	return { status: res.status, body: (await res.text()).slice(0, 160) };
+}
+
+const pngFile = (png: Buffer) => new File([new Uint8Array(png)], 'oci-free-tier.png', { type: 'image/png' });
+
+export async function sendTelegramImage(token: string, chat: string, png: Buffer, caption: string): Promise<TestOutcome> {
+	const form = new FormData();
+	form.set('chat_id', chat.trim());
+	form.set('caption', caption);
+	form.set('photo', pngFile(png));
+	try {
+		const r = await upload(`${tgApi()}/bot${token.trim()}/sendPhoto`, form);
+		if (r.status !== 200) return { ok: false, message: `gambar Telegram gagal (HTTP ${r.status}): ${r.body}` };
+		return { ok: true, message: 'gambar terkirim ke Telegram' };
+	} catch (e) {
+		return { ok: false, message: `gambar Telegram gagal: ${reason(e)}` };
+	}
+}
+
+/** Same gateway family as `/send/message`: the image goes to `/send/image` as multipart form data. */
+export async function sendWaImage(o: WaOptions, png: Buffer, caption: string): Promise<TestOutcome> {
+	const headers: Record<string, string> = { authorization: `Bearer ${o.token.trim()}` };
+	if (o.device.trim()) headers['x-device-id'] = o.device.trim();
+	const form = new FormData();
+	form.set('phone', o.to.trim());
+	form.set('caption', caption);
+	form.set('image', pngFile(png));
+	try {
+		const r = await upload(`${waBaseUrl(o.url)}/send/image`, form, headers);
+		if (r.status === 404) return { ok: false, message: 'gambar WhatsApp gagal: gateway tidak punya endpoint /send/image (HTTP 404)' };
+		if (r.status >= 300) return { ok: false, message: `gambar WhatsApp gagal (HTTP ${r.status}): ${r.body}` };
+		return { ok: true, message: 'gambar terkirim ke WhatsApp' };
+	} catch (e) {
+		return { ok: false, message: `gambar WhatsApp gagal: ${reason(e)}` };
+	}
+}

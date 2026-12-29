@@ -59,8 +59,8 @@
 
 	const themeOptions: { id: ThemePreference; label: string; desc: string }[] = [
 		{ id: 'system', label: 'Ikuti sistem', desc: 'Menyesuaikan tema perangkat' },
-		{ id: 'light', label: 'Terang', desc: 'Latar alabaster terang' },
-		{ id: 'dark', label: 'Gelap', desc: 'Latar obsidian redup' }
+		{ id: 'light', label: 'Terang', desc: 'Latar hangat dan terang' },
+		{ id: 'dark', label: 'Gelap', desc: 'Latar redup untuk malam' }
 	];
 
 	const submit = (tag: string) => () => {
@@ -176,6 +176,11 @@
 			<input type="checkbox" name="quiet" checked={data.settings.quiet} />
 			<span>Mode senyap: jangan kirim notifikasi bila semua kuota aman</span>
 		</label>
+		<br />
+		<label class="switch">
+			<input type="checkbox" name="send_image" checked={data.settings.send_image} />
+			<span>Sertakan gambar dashboard di Telegram dan WhatsApp</span>
+		</label>
 	</section>
 
 	<section class="card pad">
@@ -211,7 +216,7 @@
 			<button class="btn btn-tonal" type="submit" formaction="?/test" name="channel" value="telegram" disabled={busy !== ''}>
 				{busy === 'save' ? 'Mengirim...' : 'Kirim pesan uji ke Telegram'}
 			</button>
-			<p class="hint">Dikirim langsung ke Bot API memakai nilai di atas tanpa menunggu laporan OCI.</p>
+			<p class="hint">Dikirim langsung ke Bot API memakai nilai di atas tanpa menunggu laporan OCI. Gambar laporan terakhir ikut dikirim bila opsinya aktif.</p>
 		</div>
 	</section>
 
@@ -255,7 +260,7 @@
 			<button class="btn btn-tonal" type="submit" formaction="?/test" name="channel" value="wa" disabled={busy !== ''}>
 				Kirim pesan uji ke WhatsApp
 			</button>
-			<p class="hint">Dikirim langsung ke gateway memakai nilai di atas tanpa perlu simpan dulu.</p>
+			<p class="hint">Dikirim langsung ke gateway memakai nilai di atas tanpa perlu simpan dulu. Gambar laporan terakhir ikut dikirim bila opsinya aktif.</p>
 		</div>
 	</section>
 
@@ -326,7 +331,7 @@
 		margin-bottom: 16px;
 	}
 	.pad {
-		padding: 22px 24px;
+		padding: 26px;
 	}
 	.sec-head {
 		margin-bottom: 18px;
@@ -506,13 +511,9 @@
 		}
 		.savebar {
 			position: sticky;
-			bottom: calc(var(--nav-h) + env(safe-area-inset-bottom, 0px));
+			bottom: calc(var(--nav-h) + 18px + env(safe-area-inset-bottom, 0px));
 			z-index: 20;
-			margin: 0 -16px 20px;
-			padding: 12px 16px;
-			background: var(--surface);
-			border-top: 1px solid var(--line);
-			border-bottom: 1px solid var(--line);
+			margin: 0 0 20px;
 		}
 		.savebar .btn {
 			flex: 1;

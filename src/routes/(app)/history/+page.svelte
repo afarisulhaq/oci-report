@@ -124,7 +124,7 @@
 
 <style>
 	.summary {
-		padding: 22px 24px;
+		padding: 26px;
 		margin-bottom: 18px;
 	}
 	.figures {
@@ -144,8 +144,8 @@
 	.v {
 		margin-top: 6px;
 		font-family: var(--display);
-		font-size: clamp(1.45rem, 1.25rem + 0.5vw, 1.85rem);
-		font-weight: 700;
+		font-size: clamp(1.7rem, 1.4rem + 1vw, 2.3rem);
+		font-weight: 800;
 		letter-spacing: -0.03em;
 		line-height: 1.1;
 		color: var(--ink);
@@ -202,10 +202,10 @@
 		border-radius: 2px;
 	}
 	.leg-dot.is-ok {
-		background: var(--ok);
+		background: var(--green);
 	}
 	.leg-dot.is-bad {
-		background: var(--over);
+		background: var(--red);
 	}
 
 	.spark {
@@ -217,13 +217,12 @@
 	.tick {
 		flex: 1;
 		min-width: 4px;
-		max-width: 24px;
-		border-radius: 3px;
-		background: var(--over);
+		border-radius: 7px;
+		background: var(--red);
 		height: 100%;
 	}
 	.tick[data-ok="1"] {
-		background: color-mix(in oklab, var(--ok) 82%, var(--surface));
+		background: var(--green);
 		height: 58%;
 	}
 	.spark-cap {
@@ -242,7 +241,7 @@
 		display: flex;
 		justify-content: space-between;
 		align-items: center;
-		padding: 18px 22px;
+		padding: 22px 26px;
 		border-bottom: 1px solid var(--line-2);
 	}
 	.table-wrap {

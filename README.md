@@ -12,7 +12,8 @@ dan cara memperbaruinya.
 
 ## Isi
 
-- **Laporan** — ringkasan status, tabel per bagian (biaya, compute, A1, storage, jaringan, idle), catatan dan alert.
+- **Laporan** — jam A1 dengan proyeksi sampai akhir bulan, biaya per hari, aktivitas VM, penyimpanan, jaringan, slot gratis, dan catatan.
+- **Gambar di chat** — setelah laporan teks, dashboard mengirim gambar ringkasannya ke Telegram (`sendPhoto`) dan WhatsApp (`<gateway>/send/image`, multipart: `phone`, `caption`, `image`). Digambar di dalam app tanpa browser; bisa dimatikan di Pengaturan. Kalau gambar gagal, laporan tetap tercatat berhasil dan alasannya muncul di Riwayat.
 - **Riwayat** — tiap eksekusi: waktu, durasi, kanal, error; plus grafik batang berhasil/gagal.
 - **Pengaturan** — jadwal (cron), zona waktu, bahasa, Telegram, WhatsApp gateway, ganti password, passkey.
 - **Login** — passkey (WebAuthn) dan/atau password (argon2id). Sesi di cookie `HttpOnly`, `Secure`, `SameSite=Strict`.

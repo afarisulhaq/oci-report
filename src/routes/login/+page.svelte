@@ -55,18 +55,17 @@
 
 <main class="shell">
 	<div class="panel card">
-		<div class="brand">
-			<svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
-				<rect width="32" height="32" rx="8" fill="var(--accent)" />
-				<circle cx="16" cy="16" r="7" fill="none" stroke="var(--accent-ink)" stroke-width="2.6" stroke-dasharray="33 44" stroke-linecap="round" transform="rotate(-210 16 16)" />
-				<circle cx="16" cy="16" r="2.2" fill="var(--accent-ink)" />
-			</svg>
-			<div class="brand-copy">
-				<strong>OCI Free Tier</strong>
-				<span>Pemantau kuota lokal</span>
-			</div>
-		</div>
-
+		<svg class="rings" viewBox="0 0 120 120" aria-hidden="true">
+			<g fill="none" stroke-width="12" stroke-linecap="round" transform="rotate(-90 60 60)">
+				<g stroke="var(--track)">
+					<circle cx="60" cy="60" r="52" /><circle cx="60" cy="60" r="37" /><circle cx="60" cy="60" r="22" />
+				</g>
+				<circle class="ring" cx="60" cy="60" r="52" pathLength="100" stroke="var(--blue)" stroke-dasharray="72 100" />
+				<circle class="ring" cx="60" cy="60" r="37" pathLength="100" stroke="var(--pink)" stroke-dasharray="56 100" />
+				<circle class="ring" cx="60" cy="60" r="22" pathLength="100" stroke="var(--orange)" stroke-dasharray="38 100" />
+			</g>
+		</svg>
+		<p class="product">OCI Free Tier</p>
 		<h1>{data.setup ? 'Buat password admin' : 'Masuk ke dashboard'}</h1>
 		<p class="intro">
 			{#if data.setup}
@@ -142,49 +141,54 @@
 	}
 	.panel {
 		width: 100%;
-		max-width: 410px;
-		padding: 30px 28px 28px;
-		box-shadow: 0 12px 32px -20px rgb(0 0 0 / 0.22);
+		max-width: 430px;
+		padding: 38px 34px 34px;
 	}
-	.brand {
-		display: flex;
-		align-items: center;
-		gap: 12px;
-		margin-bottom: 24px;
+	.rings {
+		display: block;
+		width: 116px;
+		height: 116px;
+		margin: 0 auto 20px;
 	}
-	.mark {
-		width: 36px;
-		height: 36px;
-		flex: none;
-	}
-	.brand-copy {
-		display: grid;
-		line-height: 1.2;
-	}
-	.brand-copy strong {
-		font-family: var(--display);
-		font-size: 15.5px;
+	.product {
+		margin-bottom: 4px;
+		text-align: center;
+		font-size: 15px;
 		font-weight: 700;
-		color: var(--ink);
-	}
-	.brand-copy span {
-		font-size: 12px;
 		color: var(--muted);
 	}
 	h1 {
-		font-size: clamp(1.35rem, 1.2rem + 0.5vw, 1.6rem);
-		margin-bottom: 8px;
+		font-size: clamp(1.6rem, 1.4rem + 1vw, 1.95rem);
+		margin-bottom: 10px;
+		text-align: center;
+	}
+	@media (prefers-reduced-motion: no-preference) {
+		.ring {
+			animation: draw 900ms cubic-bezier(0.2, 0.78, 0.2, 1) backwards;
+		}
+	}
+	@keyframes draw {
+		from {
+			stroke-dasharray: 0 100;
+		}
+	}
+	@media (max-width: 480px) {
+		.panel {
+			padding: 30px 22px 24px;
+		}
 	}
 	.intro {
-		margin-bottom: 22px;
-		font-size: 14px;
+		margin-bottom: 26px;
+		text-align: center;
+		text-wrap: balance;
+		font-size: 15px;
 		color: var(--muted);
 		line-height: 1.5;
 	}
 	.wide {
 		width: 100%;
-		min-height: 46px;
-		font-size: 14.5px;
+		min-height: 50px;
+		font-size: 15px;
 	}
 	.or {
 		display: flex;
@@ -204,5 +208,6 @@
 	.foot {
 		max-width: 360px;
 		text-align: center;
+		text-wrap: balance;
 	}
 </style>

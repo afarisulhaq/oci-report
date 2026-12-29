@@ -4,7 +4,8 @@ import { getSetting, publicSettings, setSetting } from '$lib/server/settings';
 import { isValidCron } from '$lib/cron';
 import { hashPassword, endAllSessions, getUser } from '$lib/server/auth';
 import { passkeys, removePasskey } from '$lib/server/webauthn';
-import { testTelegram, testWa, waBaseUrl } from '$lib/server/deliver';
+import { sendTelegramImage, sendWaImage, testTelegram, testWa, waBaseUrl, type TestOutcome } from '$lib/server/deliver';
+import { latest, reportImage } from '$lib/server/report';
 
 const TZ_OK = (tz: string) => {
 	try {
@@ -14,6 +15,20 @@ const TZ_OK = (tz: string) => {
 		return false;
 	}
 };
+
+/** Follows a successful text test with the real picture, when the switch is on and a report exists. */
+async function withImage(text: TestOutcome, wanted: boolean, send: (png: Buffer) => Promise<TestOutcome>) {
+	if (!text.ok) return fail(502, { error: text.message });
+	if (!wanted) return { saved: true, message: text.message };
+	const { report } = latest();
+	if (!report || report.setup_needed) {
+		return { saved: true, message: `${text.message} Gambar belum dikirim karena belum ada laporan.` };
+	}
+	const image = await reportImage(report).then(send, (e: Error) => ({ ok: false, message: `gambar gagal dibuat: ${e.message}` }));
+	return image.ok
+		? { saved: true, message: `${text.message} Gambar laporan ikut terkirim.` }
+		: fail(502, { error: `Pesan teks terkirim, tapi ${image.message}` });
+}
 
 export const load: PageServerLoad = async () => ({
 	settings: publicSettings(),
@@ -43,6 +58,7 @@ export const actions: Actions = {
 		setSetting('schedule', schedule);
 		setSetting('timezone', timezone);
 		setSetting('quiet', bool('quiet'));
+		setSetting('send_image', bool('send_image'));
 		setSetting('keep_runs', Math.max(20, Math.min(5000, Number(str('keep_runs')) || 400)));
 
 		setSetting('telegram_enabled', bool('telegram_enabled'));
@@ -71,22 +87,22 @@ export const actions: Actions = {
 		// The password fields are blank unless the user typed a replacement, so fall back to storage.
 		const field = (k: string, stored: string) => String(f.get(k) ?? '').trim() || stored;
 
+		const image = f.get('send_image') === 'on';
+
 		if (channel === 'telegram') {
-			const outcome = await testTelegram(
-				field('telegram_bot_token', getSetting('telegram_bot_token')),
-				field('telegram_chat_id', getSetting('telegram_chat_id'))
-			);
-			return outcome.ok ? { saved: true, message: outcome.message } : fail(502, { error: outcome.message });
+			const token = field('telegram_bot_token', getSetting('telegram_bot_token'));
+			const chat = field('telegram_chat_id', getSetting('telegram_chat_id'));
+			return withImage(await testTelegram(token, chat), image, (png) => sendTelegramImage(token, chat, png, 'Contoh gambar laporan'));
 		}
 
 		if (channel === 'wa' || channel === 'whatsapp') {
-			const outcome = await testWa({
+			const target = {
 				url: field('wa_gateway_url', getSetting('wa_gateway_url')),
 				token: field('wa_gateway_token', getSetting('wa_gateway_token')),
 				to: field('wa_to', getSetting('wa_to')),
 				device: field('wa_device_id', getSetting('wa_device_id'))
-			});
-			return outcome.ok ? { saved: true, message: outcome.message } : fail(502, { error: outcome.message });
+			};
+			return withImage(await testWa(target), image, (png) => sendWaImage(target, png, 'Contoh gambar laporan'));
 		}
 
 		return fail(400, { error: `Channel tidak dikenal: ${channel || '(kosong)'}` });

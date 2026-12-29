@@ -1,7 +1,8 @@
 import type { Actions, PageServerLoad } from './$types';
-import { isRunning, latest, runReport, series } from '$lib/server/report';
+import { isRunning, latest, recentReports, runReport } from '$lib/server/report';
 import { channels, getSetting } from '$lib/server/settings';
 import { nextRun } from '$lib/cron';
+import { monthTrend } from '$lib/report-view';
 
 export const load: PageServerLoad = async () => {
 	const snap = latest();
@@ -14,7 +15,7 @@ export const load: PageServerLoad = async () => {
 		next: nextRun(schedule, timezone)?.toISOString() ?? null,
 		running: isRunning(),
 		channels: channels(),
-		history: series(30)
+		trend: monthTrend(snap.report, recentReports())
 	};
 };
 

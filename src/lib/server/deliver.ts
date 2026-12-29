@@ -166,7 +166,7 @@ export interface WaOptions {
  */
 export function waBaseUrl(input: string): string {
 	let u = input.trim().replace(/\/+$/, '');
-	u = u.replace(/\/send\/message$/i, ''); // full endpoint pasted
+	u = u.replace(/\/send\/(message|image)$/i, ''); // full endpoint pasted
 	if (/^https?:\/\/[^/]+$/i.test(u)) return `${u}/api/gateway`; // origin only
 	if (/\/api$/i.test(u)) return `${u}/gateway`; // bare /api, missing the mount point
 	return u;
@@ -252,6 +252,9 @@ export async function sendWaImage(o: WaOptions, png: Buffer, caption: string): P
 	const form = new FormData();
 	form.set('phone', o.to.trim());
 	form.set('caption', caption);
+	// The gateway's schema lists both as required, same as for text.
+	form.set('is_forwarded', 'false');
+	form.set('allow_reshare', 'false');
 	form.set('image', pngFile(png));
 	try {
 		const r = await upload(`${waBaseUrl(o.url)}/send/image`, form, headers);

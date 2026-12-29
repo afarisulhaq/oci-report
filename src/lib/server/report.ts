@@ -4,6 +4,8 @@ import { resolve } from 'node:path';
 import { db } from './db';
 import { channels, getSetting, reportEnv } from './settings';
 import { REPORT_SCRIPT as SCRIPT, PYTHON_BIN as PYTHON, scriptMissingReason } from './preflight';
+import { sendTelegramImage, sendWaImage } from './deliver';
+import { monthTrend, verdict } from '$lib/report-view';
 import type { ReportData, RunSummary } from '$lib/types';
 
 const DATA_DIR = resolve(process.env.DATA_DIR ?? './data');
@@ -32,6 +34,41 @@ export function runReport(trigger: string, only?: string[]): Promise<RunResult> 
 		running = null;
 	});
 	return running;
+}
+
+/** PNG of the dashboard for chat. Loaded on demand: the renderer is only needed when a channel is on. */
+export async function reportImage(rep: ReportData): Promise<Buffer> {
+	const { renderCard } = await import('./card');
+	return renderCard(rep, monthTrend(rep, recentReports()), getSetting('timezone'));
+}
+
+/** Sends the picture after the text report. Returns problems; a failed picture never fails the run. */
+async function sendImages(rep: ReportData, list: string[]): Promise<string[]> {
+	const telegram = list.includes('telegram');
+	const wa = list.includes('wa');
+	if (!getSetting('send_image') || rep.setup_needed || (!telegram && !wa)) return [];
+	if (getSetting('quiet') && !rep.alerts.length && !rep.errors.length) return [];
+	try {
+		const png = await reportImage(rep);
+		const caption = verdict(rep).title;
+		const sent = await Promise.all([
+			telegram && sendTelegramImage(getSetting('telegram_bot_token'), getSetting('telegram_chat_id'), png, caption),
+			wa &&
+				sendWaImage(
+					{
+						url: getSetting('wa_gateway_url'),
+						token: getSetting('wa_gateway_token'),
+						to: getSetting('wa_to'),
+						device: getSetting('wa_device_id')
+					},
+					png,
+					caption
+				)
+		]);
+		return sent.flatMap((r) => (r && !r.ok ? [r.message] : []));
+	} catch (e) {
+		return [`gambar laporan gagal dibuat: ${(e as Error).message}`];
+	}
 }
 
 function execute(trigger: string, only?: string[]): Promise<RunResult> {
@@ -64,7 +101,7 @@ function execute(trigger: string, only?: string[]): Promise<RunResult> {
 
 	return new Promise<RunResult>((done) => {
 		let finished = false;
-		const finish = (exitCode: number, error: string | null) => {
+		const finish = async (exitCode: number, error: string | null) => {
 			if (finished) return;
 			finished = true;
 			const durationMs = Date.now() - started;
@@ -80,7 +117,8 @@ function execute(trigger: string, only?: string[]): Promise<RunResult> {
 			}
 			const ok = exitCode === 0 && report !== null;
 			// Keep the reason we already know (timeout, bad JSON) instead of digging through stderr.
-			const reason = ok ? null : (error ?? stderr.split('\n').filter(Boolean).pop() ?? `exit ${exitCode}`);
+			const problems = ok && report ? await sendImages(report, list) : [];
+			const reason = ok ? problems.join('; ') || null : (error ?? stderr.split('\n').filter(Boolean).pop() ?? `exit ${exitCode}`);
 			db.prepare(
 				`UPDATE run SET finished_at = ?, ok = ?, exit_code = ?, duration_ms = ?, error = ?, stderr = ?, report_json = ?
 				 WHERE id = ?`
@@ -106,24 +144,24 @@ function execute(trigger: string, only?: string[]): Promise<RunResult> {
 				stdio: ['ignore', 'pipe', 'pipe']
 			});
 		} catch (e) {
-			finish(127, `tidak bisa menjalankan ${PYTHON}: ${(e as Error).message}`);
+			void finish(127, `tidak bisa menjalankan ${PYTHON}: ${(e as Error).message}`);
 			return;
 		}
 
 		const timer = setTimeout(() => {
 			child.kill('SIGKILL');
-			finish(124, `melewati batas waktu ${Math.round(TIMEOUT_MS / 1000)} detik`);
+			void finish(124, `melewati batas waktu ${Math.round(TIMEOUT_MS / 1000)} detik`);
 		}, TIMEOUT_MS);
 
 		child.stdout.on('data', (b) => stderrChunks.push(b.toString()));
 		child.stderr.on('data', (b) => stderrChunks.push(b.toString()));
 		child.on('error', (e) => {
 			clearTimeout(timer);
-			finish(127, `tidak bisa menjalankan ${PYTHON}: ${e.message}`);
+			void finish(127, `tidak bisa menjalankan ${PYTHON}: ${e.message}`);
 		});
 		child.on('close', (code) => {
 			clearTimeout(timer);
-			finish(code ?? 1, null);
+			void finish(code ?? 1, null);
 		});
 	});
 }
@@ -161,6 +199,15 @@ export function latest(): Snapshot {
 		report: rows[0] ? parseRun(rows[0]) : null,
 		previous: rows[1] ? parseRun(rows[1]) : null
 	};
+}
+
+/** Successful reports from the last 32 days, oldest first: enough to redraw the current month. */
+export function recentReports(): ReportData[] {
+	const since = new Date(Date.now() - 32 * 86_400_000).toISOString();
+	const rows = db
+		.prepare('SELECT report_json FROM run WHERE ok = 1 AND started_at >= ? ORDER BY started_at')
+		.all(since) as { report_json: string | null }[];
+	return rows.flatMap((r) => parseRun(r as Parameters<typeof parseRun>[0]) ?? []);
 }
 
 export function history(limit = 60): RunSummary[] {

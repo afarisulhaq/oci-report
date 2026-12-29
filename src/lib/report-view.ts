@@ -129,3 +129,148 @@ export const STATUS_LABEL: Record<Status, string> = {
 	info: 'Info',
 	error: 'Error'
 };
+
+/** `warn` starts at 70% of a limit: worth a look in the numbers, not an alarm. */
+const FLAGGED = new Set<Status>(['high', 'over', 'error']);
+
+/** Counted resources (compute, load balancers, databases) are free right up to the limit. */
+const FULL_IS_FINE = new Set(['compute', 'other']);
+
+export function needsAttention(sectionId: string, row: ReportRow): boolean {
+	if (!FLAGGED.has(row.status)) return false;
+	return !FULL_IS_FINE.has(sectionId) || row.status === 'over' || row.status === 'error';
+}
+
+export function verdict(rep: ReportData | null): { title: string; count: number } {
+	if (!rep) return { title: 'Belum ada laporan', count: 0 };
+	if (rep.setup_needed) return { title: 'Izin OCI belum lengkap', count: 0 };
+	const issues = rep.sections.reduce((n, s) => n + s.rows.filter((r) => needsAttention(s.id, r)).length, 0);
+	const count = rep.alerts.length || issues;
+	const cost = section(rep, 'cost');
+	if (cost?.rows.some((r) => r.status === 'over')) return { title: 'Ada tagihan bulan ini', count };
+	if (count) {
+		return { title: cost ? `Masih gratis, tapi ada ${count} yang perlu dicek` : `Ada ${count} yang perlu dicek`, count };
+	}
+	if (rep.errors.length) return { title: 'Sebagian data tidak terbaca', count: rep.errors.length };
+	return { title: 'Semua aman dan gratis', count: 0 };
+}
+
+export interface HourSeries {
+	/** [days elapsed, hours used], oldest first, always starting at the first of the month. */
+	points: [number, number][];
+	used: number;
+	projected: number;
+	limit: number;
+	/** Day of the month on which the projection crosses the limit; null when it never does. */
+	crossing: number | null;
+}
+
+export interface MonthTrend {
+	/** Month name, for axis labels. */
+	month: string;
+	days: number;
+	/** Full days covered by the billing data. */
+	elapsed: number;
+	hours: (HourSeries | null)[];
+	/** One entry per day: amount billed, or null when unknown or still ahead. */
+	bills: (number | null)[];
+}
+
+/** The report bills full UTC days up to yesterday, so on the 1st it still describes last month. */
+function billingDay(rep: ReportData): Date | null {
+	const at = new Date(rep.generated_at);
+	if (Number.isNaN(at.getTime())) return null;
+	return new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() - 1));
+}
+
+export function monthTrend(rep: ReportData | null, past: ReportData[] = []): MonthTrend | null {
+	const last = rep && billingDay(rep);
+	if (!rep || !last) return null;
+	const days = new Date(Date.UTC(last.getUTCFullYear(), last.getUTCMonth() + 1, 0)).getUTCDate();
+	const elapsed = last.getUTCDate();
+
+	const sameMonth = [...past, rep].flatMap((r) => {
+		const d = billingDay(r);
+		if (!d || d.getUTCFullYear() !== last.getUTCFullYear() || d.getUTCMonth() !== last.getUTCMonth()) return [];
+		return d.getUTCDate() <= elapsed ? [{ day: d.getUTCDate(), rep: r }] : [];
+	});
+
+	const hours = [0, 1].map((i): HourSeries | null => {
+		const row = section(rep, 'a1_hours')?.rows[i];
+		const used = value(row, 'used');
+		const projected = value(row, 'projected');
+		const limit = value(row, 'limit');
+		if (used === null || projected === null || !limit) return null;
+		const byDay = new Map<number, number>([[0, 0]]);
+		for (const p of sameMonth) {
+			const v = value(section(p.rep, 'a1_hours')?.rows[i], 'used');
+			if (v !== null) byDay.set(p.day, v);
+		}
+		byDay.set(elapsed, used);
+		const rate = days > elapsed ? (projected - used) / (days - elapsed) : 0;
+		const crossing =
+			used <= limit && projected > limit && rate > 0
+				? Math.min(days, Math.floor(elapsed + (limit - used) / rate) + 1)
+				: null;
+		return { points: [...byDay].sort((a, b) => a[0] - b[0]), used, projected, limit, crossing };
+	});
+
+	const bills: (number | null)[] = Array(days).fill(null);
+	const total = value(section(rep, 'cost')?.rows[1], 'amount');
+	// A zero month-to-date total proves every elapsed day was free, even without a report for it.
+	if (total !== null && total < 0.005) bills.fill(0, 0, elapsed);
+	else {
+		for (const p of sameMonth) {
+			const v = value(section(p.rep, 'cost')?.rows[0], 'amount');
+			if (v !== null) bills[p.day - 1] = v;
+		}
+	}
+
+	const month = new Intl.DateTimeFormat('id-ID', { month: 'long', timeZone: 'UTC' }).format(last);
+	return { month, days, elapsed, hours, bills };
+}
+
+/** Headline and advice for one A1 series, shared by the page and the channel image. */
+export function hoursAdvice(h: HourSeries, unit: string, month: string): { lead: string; tip: string } {
+	const over = h.projected - h.limit;
+	if (h.used > h.limit) {
+		return { lead: 'Sudah lewat batas gratis.', tip: `Kelebihannya ${fmtNum(h.used - h.limit)} ${unit} dan bisa ditagih.` };
+	}
+	if (over > 0) {
+		return {
+			lead: h.crossing ? `Bakal lewat batas pada ${h.crossing} ${month}.` : 'Bakal lewat batas bulan ini.',
+			tip: `Kurangi ${fmtNum(Math.ceil(over))} ${unit}: matikan atau kecilkan VM A1.`
+		};
+	}
+	const left = `Sisa ${fmtNum(h.limit - h.projected)} ${unit} di akhir bulan.`;
+	return h.projected / h.limit >= 0.9
+		? { lead: 'Hampir menyentuh batas.', tip: `${left} Jangan tambah VM A1 dulu.` }
+		: { lead: 'Aman sampai akhir bulan.', tip: left };
+}
+
+export interface VmView {
+	name: string;
+	shape: string;
+	cpu: number | null;
+	ram: number | null;
+	disk: string;
+	status: Status;
+	label: string;
+}
+
+export function vmViews(rep: ReportData | null): VmView[] {
+	return (section(rep, 'idle')?.rows ?? [])
+		.filter((r) => r.cells[1] || r.cells[2])
+		.map((r) => {
+			const size = [r.cells[1], r.cells[2]].flatMap((c) => c?.match(/\/\s*([\d.,]+\s\w+)/)?.[1] ?? []);
+			return {
+				name: r.cells[0],
+				shape: size.join(', '),
+				cpu: value(r, 'cpu_p95'),
+				ram: value(r, 'mem_p95'),
+				disk: value(r, 'disk_total_bytes') ? `${r.cells[3]} GiB` : '',
+				status: r.status,
+				label: r.status === 'ok' ? 'Aman' : r.status === 'info' ? 'Tanpa metrik' : 'Berisiko diambil'
+			};
+		});
+}

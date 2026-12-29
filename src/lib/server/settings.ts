@@ -14,6 +14,8 @@ export interface Settings {
 	schedule: string;
 	timezone: string;
 	quiet: boolean;
+	/** Follow the text report with a picture of the dashboard. */
+	send_image: boolean;
 	keep_runs: number;
 }
 
@@ -32,6 +34,7 @@ export const DEFAULTS: Settings = {
 	schedule: '0 7 * * *',
 	timezone: process.env.DEFAULT_TZ ?? 'Asia/Jakarta',
 	quiet: false,
+	send_image: true,
 	keep_runs: 400
 };
 

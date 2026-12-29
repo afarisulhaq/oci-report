@@ -29,7 +29,7 @@ a plain cron/systemd install. Environment variables win.
   REPORT_ASCII    1 = status words (OK/WARN/HIGH/OVER) instead of emoji
   REPORT_TZ       IANA timezone for the header (default: system local time)
   REPORT_LANG     report language: en (default), id, or any locales/<code>.json; missing keys fall back to en
-  REPORT_QUIET    1 = print nothing when everything is OK (alerts-only mode)
+  REPORT_QUIET    1 = print nothing and message no chat when everything is OK (alerts-only mode)
   REPORT_DEBUG    1 = tracebacks on stderr
 
 Standalone delivery (when REPORT_TO/--to is set):
@@ -1650,6 +1650,8 @@ def main() -> int:
             return 0  # empty stdout → Hermes delivers nothing
         print(render(rep, args.format))
         return 0
+    if setting("REPORT_QUIET") == "1" and not rep.alerts and not rep.errors:
+        targets = [t for t in targets if t == "web"]  # still refresh the page, but message nobody
     problems = deliver(rep, targets, out_dir)
     for problem in problems:
         print(problem, file=sys.stderr)

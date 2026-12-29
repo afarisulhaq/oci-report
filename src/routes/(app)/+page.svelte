@@ -1,171 +1,69 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import type { ActionData, PageData } from './$types';
-	import {
-		countByStatus,
-		fmtNum,
-		fmtRelative,
-		fmtWhen,
-		section,
-		sectionCounts,
-		worstStatus,
-		STATUS_LABEL
-	} from '$lib/report-view';
-	import type { ReportRow, ReportSection, Status } from '$lib/types';
+	import { fmtNum, fmtRelative, fmtWhen, hoursAdvice, needsAttention, section, verdict, vmViews } from '$lib/report-view';
+	import type { ReportRow } from '$lib/types';
 
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 
 	let busy = $state(false);
+	let picked = $state(0);
 	let rep = $derived(data.report);
-	let worst = $derived(worstStatus(rep));
-	let counts = $derived(countByStatus(rep));
-	let total = $derived(counts.ok + counts.warn + counts.high + counts.over + counts.info + counts.error);
-	let issues = $derived(counts.warn + counts.high + counts.over + counts.error);
+	let trend = $derived(data.trend);
+	let head = $derived(verdict(rep));
 	let working = $derived(busy || data.running);
+	let vms = $derived(vmViews(rep));
 
-	let tone = $derived<Status>(
-		!rep
-			? 'info'
-			: rep.setup_needed
-				? 'high'
-				: rep.alerts.length || rep.errors.length || issues
-					? worst === 'error'
-						? 'over'
-						: worst
-					: 'ok'
-	);
+	let cost = $derived(section(rep, 'cost'));
+	let storage = $derived(section(rep, 'storage'));
+	let network = $derived(section(rep, 'network'));
+	let slots = $derived([...(section(rep, 'compute')?.rows ?? []), ...(section(rep, 'other')?.rows ?? [])]);
+	let notes = $derived((rep?.sections ?? []).filter((s) => s.note));
 
-	let title = $derived(
-		!rep
-			? 'Belum ada laporan'
-			: rep.setup_needed
-				? 'Izin OCI belum lengkap'
-				: rep.alerts.length
-					? `${rep.alerts.length} hal perlu perhatian`
-					: issues
-						? `${issues} metrik perlu dicek`
-						: rep.errors.length
-							? 'Sebagian data tidak terbaca'
-							: 'Semua kuota aman'
-	);
-
-	let subtitle = $derived(
-		!rep
-			? 'Ambil laporan pertama untuk memeriksa biaya berjalan, jam A1, storage, dan aktivitas VM.'
-			: rep.setup_needed
-				? 'Semua pengecekan ditolak OCI. Tambahkan IAM policy yang diperlukan, lalu ambil ulang laporan.'
-				: `${counts.ok} dari ${total} metrik berada jauh di bawah batas Always Free.`
-	);
+	const UNITS = [
+		{ tab: 'OCPU', unit: 'OCPU-jam' },
+		{ tab: 'RAM', unit: 'GB-jam' }
+	];
+	let series = $derived(trend?.hours.map((h, i) => ({ h, ...UNITS[i] })).filter((x) => x.h) ?? []);
+	let shown = $derived(series[picked] ?? series[0]);
 
 	const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+	const used = (r: ReportRow | undefined) => num(r?.values?.used) ?? 0;
+	const limit = (r: ReportRow | undefined) => num(r?.values?.limit) ?? 0;
+	const fill = (r: ReportRow) => (limit(r) ? Math.min(100, (used(r) / limit(r)) * 100) : used(r) ? 100 : 0);
+	const pctText = (v: number | null) => (v === null ? '-' : `${fmtNum(v, 1)}%`);
 
-	const SECTION_ORDER = ['compute', 'a1_hours', 'storage', 'network', 'cost', 'other'];
+	let billed = $derived((num(cost?.rows[1]?.values?.amount) ?? num(cost?.rows[0]?.values?.amount) ?? 0) >= 0.005);
+	let freeDays = $derived(trend?.bills.filter((b) => b !== null && b < 0.005).length ?? 0);
 
-	let idleSection = $derived<ReportSection | undefined>(rep ? section(rep, 'idle') : undefined);
-
-	let quotaSections = $derived.by(() => {
-		if (!rep) return [];
-		const list = rep.sections.filter((s) => s.id !== 'idle');
-		return [...list].sort((a, b) => {
-			const ia = SECTION_ORDER.indexOf(a.id);
-			const ib = SECTION_ORDER.indexOf(b.id);
-			return (ia === -1 ? 99 : ia) - (ib === -1 ? 99 : ib);
-		});
+	/** Chart space: x is the day, y runs from 110% of the limit (or the projection) down to zero. */
+	let chart = $derived.by(() => {
+		if (!trend || !shown?.h) return null;
+		const h = shown.h;
+		const top = Math.max(h.limit, h.projected, h.used) * 1.08;
+		const y = (v: number) => 100 - (v / top) * 100;
+		const x = (d: number) => (d / trend.days) * 100;
+		const line = h.points.map(([d, v], i) => `${i ? 'L' : 'M'}${x(d).toFixed(2)} ${y(v).toFixed(2)}`).join('');
+		return {
+			line,
+			area: `${line}V100H0Z`,
+			ahead: `M${x(trend.elapsed)} ${y(h.used)}L100 ${y(h.projected)}`,
+			limitY: y(h.limit),
+			dotX: x(trend.elapsed),
+			dotY: y(h.used)
+		};
 	});
 
-	interface HeroMetric {
-		label: string;
-		value: string;
-		unit?: string;
-		detail?: string;
-		ratio?: number;
-		s: Status;
+	const CHANNEL: Record<string, string> = { telegram: 'Telegram', wa: 'WhatsApp' };
+	let sentTo = $derived(data.channels.filter((c) => CHANNEL[c]).map((c) => CHANNEL[c]).join(' dan '));
+
+	function slotCaption(r: ReportRow): string {
+		const u = used(r);
+		const l = limit(r);
+		if (u > l) return `${fmtNum(u)} dari ${fmtNum(l)}, bisa ditagih`;
+		if (!u) return 'Belum dipakai';
+		return u === l ? 'Penuh, tetap gratis' : `Sisa ${fmtNum(l - u, Number.isInteger(l - u) ? 0 : 1)} dari ${fmtNum(l)}`;
 	}
-
-	let heroMetrics = $derived.by<HeroMetric[]>(() => {
-		if (!rep) return [];
-		const out: HeroMetric[] = [];
-
-		const cost = section(rep, 'cost');
-		const month = cost?.rows.find((r, i) => i === 1 && num(r.values?.amount) !== null) ?? cost?.rows[0];
-		if (month) {
-			const amt = num(month.values?.amount);
-			const yAmt = cost?.rows[0] ? num(cost.rows[0].values?.amount) : null;
-			out.push({
-				label: cost!.rows.indexOf(month) === 1 ? 'Biaya bulan ini' : 'Biaya kemarin',
-				value: amt === null ? (month.cells[1] ?? '-') : fmtNum(amt, 2),
-				unit: rep.currency,
-				detail: yAmt !== null && cost!.rows.indexOf(month) === 1 ? `Kemarin ${fmtNum(yAmt, 2)} ${rep.currency}` : STATUS_LABEL[month.status],
-				s: month.status
-			});
-		}
-
-		const hours = section(rep, 'a1_hours')?.rows[0];
-		if (hours) {
-			const p = num(hours.values?.projected);
-			const l = num(hours.values?.limit);
-			if (p !== null && l) {
-				out.push({
-					label: 'Proyeksi jam A1',
-					value: `${Math.round((p / l) * 100)}`,
-					unit: '%',
-					detail: `${fmtNum(p, 0)} / ${fmtNum(l, 0)} OCPU-h`,
-					ratio: p / l,
-					s: hours.status
-				});
-			}
-		}
-
-		const block = section(rep, 'storage')?.rows[0];
-		if (block) {
-			const u = num(block.values?.used);
-			const l = num(block.values?.limit);
-			if (u !== null && l) {
-				out.push({
-					label: 'Alokasi volume',
-					value: `${Math.round((u / l) * 100)}`,
-					unit: '%',
-					detail: `${fmtNum(u, u < 10 ? 1 : 0)} / ${fmtNum(l, 0)} GB`,
-					ratio: u / l,
-					s: block.status
-				});
-			}
-		}
-
-		return out;
-	});
-
-	type Kind = 'meter' | 'amount' | 'plain';
-	const kind = (r: ReportRow): Kind =>
-		num(r.values?.limit) !== null && num(r.values?.used) !== null
-			? 'meter'
-			: num(r.values?.amount) !== null
-				? 'amount'
-				: 'plain';
-
-	const ratio = (r: ReportRow, key = 'used') => {
-		const v = num(r.values?.[key]) ?? 0;
-		const l = num(r.values?.limit) ?? 0;
-		return l > 0 ? Math.min(1, v / l) : v > 0 ? 1 : 0;
-	};
-
-	const pct = (r: ReportRow, key = 'used') => {
-		const v = num(r.values?.[key]);
-		const l = num(r.values?.limit);
-		if (v === null || !l) return null;
-		return Math.round((v / l) * 100);
-	};
-
-	function vmUsage(row: ReportRow, index: number) {
-		const values = row.values;
-		const used = num(values?.disk_used_bytes);
-		const capacity = num(values?.disk_total_bytes);
-		const disk = used !== null && capacity ? used / capacity * 100 : null;
-		const percent = [num(values?.cpu_p95), num(values?.mem_p95), disk][index];
-		return percent == null ? null : Math.max(0, Math.min(percent, 100));
-	}
-
-	const flagged = (s: Status) => s === 'warn' || s === 'high' || s === 'over' || s === 'error';
 
 	const refresh = () => {
 		busy = true;
@@ -181,971 +79,792 @@
 	<meta name="robots" content="noindex" />
 </svelte:head>
 
-<header class="page-top">
-	<div class="title-group">
-		<h1>Laporan kuota</h1>
-		{#if rep}
-			<div class="meta-line" title={fmtWhen(rep.generated_at)}>
-				<span class="meta-tag">{rep.region || 'Region tidak diketahui'}</span>
-				<span class="meta-sep" aria-hidden="true">/</span>
-				<span>{rep.account === 'payg' ? 'Pay As You Go' : rep.account === 'free' ? 'Always Free' : 'Tipe akun tidak diketahui'}</span>
-				<span class="meta-sep" aria-hidden="true">/</span>
-				<span>Diambil {fmtRelative(rep.generated_at)}</span>
-			</div>
-		{:else}
-			<p class="meta-line">Ringkasan pemakaian Oracle Cloud Always Free.</p>
-		{/if}
-	</div>
-
-	<form method="POST" action="?/refresh" use:enhance={refresh} class="refresh-form">
-		<button class="btn btn-primary" type="submit" disabled={working}>
-			<svg class:spin={working} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-				<path d="M20 12a8 8 0 1 1-2.34-5.66" /><path d="M20 4v5h-5" />
-			</svg>
-			<span>{working ? 'Mengambil data...' : 'Perbarui laporan'}</span>
-		</button>
-	</form>
-</header>
-
-{#if working}
-	<div class="banner is-ok" role="status" aria-live="polite">
-		<svg class="banner-ic spin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-			<path d="M21 12a9 9 0 1 1-6.22-8.56" />
+{#snippet badge(name: string, color: string)}
+	<span class="badge" style:background="var(--{color})">
+		<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+			{#if name === 'clock'}
+				<circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" />
+			{:else if name === 'wallet'}
+				<rect x="3.5" y="6" width="17" height="13" rx="3.5" /><path d="M15.5 12.5h1.5" /><path d="M6.5 6l9-2.5V6" />
+			{:else if name === 'server'}
+				<rect x="4" y="4.5" width="16" height="6" rx="2" /><rect x="4" y="13.5" width="16" height="6" rx="2" /><path d="M7.5 7.5h.01M7.5 16.5h.01" />
+			{:else if name === 'disk'}
+				<ellipse cx="12" cy="6.5" rx="7.5" ry="3" /><path d="M4.5 6.5v11c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-11" /><path d="M4.5 12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3" />
+			{:else if name === 'up'}
+				<path d="M12 19V5" /><path d="M6 11l6-6 6 6" />
+			{:else}
+				<rect x="4" y="4" width="6.5" height="6.5" rx="2" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="2" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="2" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="2" />
+			{/if}
 		</svg>
-		<div>
-			<strong>Sedang mengambil laporan terbaru dari OCI.</strong>
-			<p class="banner-sub">Proses ini biasanya selesai dalam 10 sampai 20 detik.</p>
+	</span>
+{/snippet}
+
+{#snippet meter(r: ReportRow, sectionId: string, color: string, big = false)}
+	<div class="meter" class:big>
+		<div class="meter-top">
+			<span class="meter-k">{r.cells[0]}</span>
+			<span class="meter-v num"><strong>{r.cells[1]}</strong> dari {r.cells[r.cells.length - 1]}</span>
+		</div>
+		<div class="bar" aria-hidden="true">
+			<span style:width="{fill(r)}%" style:background="var(--{needsAttention(sectionId, r) ? (r.status === 'over' ? 'red' : 'orange') : color})"></span>
 		</div>
 	</div>
-{/if}
+{/snippet}
+
+<header class="intro">
+	<h1>{head.title}</h1>
+	<p>
+		{#if !rep}
+			Ambil laporan pertama untuk memeriksa biaya, jam A1, penyimpanan, dan aktivitas VM.
+		{:else if rep.setup_needed}
+			Semua pengecekan ditolak OCI. Tambahkan IAM policy yang diperlukan, lalu perbarui laporan.
+		{:else}
+			<span title={fmtWhen(rep.generated_at, data.timezone)}>Diambil {fmtRelative(rep.generated_at)}</span>{rep.region ? ` dari ${rep.region}` : ''}{rep.account === 'payg' ? ', akun Pay As You Go' : rep.account === 'free' ? ', akun Always Free' : ''}
+		{/if}
+	</p>
+	{#if !rep}
+		<form method="POST" action="?/refresh" use:enhance={refresh}>
+			<button class="btn btn-primary" type="submit" disabled={working}>
+				{working ? 'Mengambil data...' : 'Ambil laporan pertama'}
+			</button>
+		</form>
+	{/if}
+	{#if rep && !rep.setup_needed && rep.alerts.length}
+		<details class="fold alerts">
+			<summary>Lihat {rep.alerts.length} peringatan</summary>
+			<ul>
+				{#each rep.alerts as a (a)}<li>{a}</li>{/each}
+			</ul>
+		</details>
+	{/if}
+</header>
 
 {#if form?.message}
 	<div class="banner {form.ok ? 'is-ok' : 'is-over'}" role="status">{form.message}</div>
 {/if}
-
-{#key data.run?.id}
-<section class="hero card" data-tone={tone} aria-label="Ringkasan status akun">
-	<div class="overview">
-		{#if total}
-			<div class="dial" aria-hidden="true">
-				{#each Array(48) as _, index}
-					<i style:--tick={index} class:lit={index < Math.round(counts.ok / total * 48)}></i>
-				{/each}
-				<strong>{counts.ok}<small>/{total}</small></strong>
-				<span>Aman</span>
-			</div>
-		{/if}
-		<div class="hero-verdict">
-			<span class="verdict-label">Status Always Free</span>
-			<h2>{title}</h2>
-			<p>{subtitle}</p>
-			{#if !rep}
-				<form method="POST" action="?/refresh" use:enhance={refresh} class="empty-cta">
-					<button class="btn btn-primary" type="submit" disabled={working}>
-						{working ? 'Mengambil data...' : 'Ambil laporan pertama'}
-					</button>
-				</form>
-			{/if}
-		</div>
-	</div>
-
-	{#if heroMetrics.length}
-		<div class="hero-metrics">
-			{#each heroMetrics as m (m.label)}
-				<div class="metric" data-s={m.s}>
-					<div class="metric-head">
-						<span class="metric-k">{m.label}</span>
-						{#if flagged(m.s)}
-							<span class="metric-flag">{STATUS_LABEL[m.s]}</span>
-						{/if}
-					</div>
-					<div class="metric-v num">
-						<strong>{m.value}</strong>{#if m.unit}<span class="metric-u">{m.unit}</span>{/if}
-					</div>
-					{#if m.ratio !== undefined}
-						<div class="gauge" aria-hidden="true">
-							<span class="gauge-fill" style="width:{Math.min(100, m.ratio * 100)}%"></span>
-						</div>
-					{/if}
-					{#if m.detail}
-						<p class="metric-d num">{m.detail}</p>
-					{/if}
-				</div>
-			{/each}
-		</div>
-	{/if}
-</section>
-
-{#if rep && !rep.setup_needed && (rep.alerts.length || rep.errors.length)}
-	<section class="banner is-high alert-box" aria-label="Peringatan laporan">
-		<div>
-			<strong>Perlu dicek</strong>
-			<ul class="alert-list">
-				{#each rep.alerts as a (a)}<li>{a}</li>{/each}
-				{#each rep.errors as e (e)}<li>{e}</li>{/each}
-			</ul>
-		</div>
-	</section>
-{/if}
-
-{#if !rep && data.run?.error}
+{#if data.run?.error && !working}
 	<div class="banner is-over" role="alert">
+		<div><strong>{rep ? 'Catatan pengiriman' : 'Pengambilan terakhir gagal'}</strong><p>{data.run.error}</p></div>
+	</div>
+{/if}
+{#if rep?.errors.length}
+	<div class="banner is-high" role="status">
 		<div>
-			<strong>Pengambilan terakhir gagal</strong>
-			<p class="banner-sub">{data.run.error}</p>
+			<strong>Sebagian data tidak terbaca</strong>
+			{#each rep.errors as e (e)}<p>{e}</p>{/each}
 		</div>
 	</div>
 {/if}
 
 {#if rep}
-	{#if idleSection}
-		{@const idleTally = sectionCounts(idleSection)}
-		{@const idleBad = (idleTally.over ?? 0) + (idleTally.high ?? 0) + (idleTally.warn ?? 0)}
-		<section class="card idle-band" aria-label="Aktivitas VM">
-			<header class="panel-head">
-				<div>
-					<h2>Aktivitas VM</h2>
-					<p class="band-sub">CPU dan RAM menunjukkan p95 selama 7 hari. {#if idleSection.rows.some(row => row.values?.disk_total_bytes)}Disk menunjukkan pemakaian saat laporan diambil.{/if}</p>
-				</div>
-				{#if idleBad}
-					<span class="chip" data-s={idleTally.over ? 'over' : idleTally.high ? 'high' : 'warn'}>
-						{idleBad} perlu dicek
-					</span>
-				{/if}
-			</header>
-
-			<div class="idle-list">
-				{#each idleSection.rows as row, ri (ri)}
-					<div class="idle-row" data-s={row.status}>
-						<div class="idle-name">
-							<span class="mono-id">{row.cells[0]?.replace(/^·\s*/, '')}</span>
-							<span class="chip" data-s={row.status}>{STATUS_LABEL[row.status]}</span>
-						</div>
-						<div class="idle-stats">
-							{#each row.cells.slice(1) as cell, ci (ci)}
-								{#if cell}
-									{@const usage = vmUsage(row, ci)}
-									<div class="idle-stat">
-										<span class="idle-k">{idleSection.columns[ci + 1]}</span>
-										<strong class="idle-v num">{cell}</strong>
-										{#if usage !== null}
-											<div class="gauge" aria-hidden="true">
-												<span class="gauge-fill" style:width={usage + '%'}></span>
-											</div>
-										{/if}
-									</div>
-								{/if}
-							{/each}
-						</div>
-					</div>
-				{/each}
-			</div>
-
-			{#if idleSection.note}
-				<details class="sec-note">
-					<summary>Aturan reklamasi idle OCI</summary>
-					<p>{idleSection.note}</p>
-				</details>
-			{/if}
-		</section>
-	{/if}
-
-	{#if quotaSections.length}<h2 class="quota-title">Rincian kuota</h2>{/if}
-	<div class="quota-grid">
-		{#each quotaSections as sec, index (sec.id)}
-			{@const tally = sectionCounts(sec)}
-			{@const bad = (tally.over ?? 0) + (tally.high ?? 0) + (tally.warn ?? 0)}
-			<section class="card panel" style:--index={index} data-section={sec.id}>
-				<header class="panel-head">
-					<h2>{sec.title}</h2>
-					{#if bad}
-						<span class="chip" data-s={tally.over ? 'over' : tally.high ? 'high' : 'warn'}>
-							{bad} perlu dicek
-						</span>
-					{:else}
-						<span class="panel-ok">Aman</span>
-					{/if}
-				</header>
-
-				<ul class="rows">
-					{#each sec.rows as row, ri (ri)}
-						{@const k = kind(row)}
-						{@const usedPct = pct(row, 'used')}
-						{@const projPct = pct(row, 'projected')}
-						<li class="row" class:is-amount={k === 'amount'} data-s={row.status}>
-							<div class="row-top">
-								<span class="row-label">
-									{row.cells[0]?.replace(/^·\s*/, '')}
-									{#if flagged(row.status)}
-										<span class="row-badge">{STATUS_LABEL[row.status]}</span>
-									{/if}
-								</span>
-
-								{#if k === 'meter'}
-									<span class="row-val num">
-										<strong>{row.cells[1]}</strong>
-										<span class="row-lim">/ {row.cells[row.cells.length - 1]}</span>
-										{#if usedPct !== null}
-											<span class="row-pct">{usedPct}%</span>
-										{/if}
-									</span>
-								{:else if k === 'amount'}
-									<span class="row-val num">
-										<strong>{row.cells[1]}</strong>
-										<span class="row-lim">{rep.currency}</span>
-									</span>
-								{/if}
-							</div>
-
-							{#if k === 'meter'}
-								<div class="gauge" aria-hidden="true">
-									{#if num(row.values?.projected) !== null}
-										<span class="gauge-proj" style="width:{ratio(row, 'projected') * 100}%"></span>
-									{/if}
-									<span class="gauge-fill" style="width:{ratio(row) * 100}%"></span>
-								</div>
-								{#if num(row.values?.projected) !== null}
-									<p class="row-sub num">
-										Proyeksi akhir bulan: <strong>{row.cells[2]}</strong>
-										{#if projPct !== null}({projPct}% dari batas){/if}
-									</p>
-								{/if}
-							{:else if k === 'plain'}
-								<div class="row-pairs">
-									{#each row.cells.slice(1) as cell, ci (ci)}
-										{#if cell}
-											<span>{sec.columns[ci + 1]}: <strong class="num">{cell}</strong></span>
-										{/if}
+	<div class="bento">
+		{#if (trend && shown?.h && chart) || cost || network}
+			<div class="line">
+				{#if trend && shown?.h && chart}
+					{@const advice = hoursAdvice(shown.h, shown.unit, trend.month)}
+					{@const share = (Math.max(shown.h.projected, shown.h.used) / shown.h.limit) * 100}
+					<section class="card box hours" aria-labelledby="t-hours">
+						<header class="box-head">
+							{@render badge('clock', 'orange')}
+							<h2 id="t-hours">Jam A1</h2>
+							{#if series.length > 1}
+								<div class="seg" role="group" aria-label="Pilih kuota jam A1">
+									{#each series as s, i (s.tab)}
+										<button type="button" aria-pressed={s === shown} onclick={() => (picked = i)}>{s.tab}</button>
 									{/each}
 								</div>
 							{/if}
+						</header>
+						<div class="hours-say">
+							<strong class="huge num">{fmtNum(share, share > 99 && share < 100 ? 1 : 0)}%</strong>
+							<p><b>{advice.lead}</b> {advice.tip}</p>
+						</div>
+						<div class="chart">
+							<svg viewBox="0 0 100 100" preserveAspectRatio="none" role="img" aria-label="Terpakai {fmtNum(shown.h.used)} dari {fmtNum(shown.h.limit)} {shown.unit}, proyeksi akhir bulan {fmtNum(shown.h.projected)}">
+								<defs>
+									<linearGradient id="hours-fade" x1="0" y1="0" x2="0" y2="1">
+										<stop offset="0" stop-color="var(--orange)" stop-opacity="0.42" />
+										<stop offset="1" stop-color="var(--orange)" stop-opacity="0.03" />
+									</linearGradient>
+								</defs>
+								<path class="limit" d="M0 {chart.limitY}H100" />
+								<path d={chart.area} fill="url(#hours-fade)" />
+								<path class="ahead" d={chart.ahead} />
+								<path class="past" d={chart.line} />
+							</svg>
+							<span class="limit-label num" style:top="{chart.limitY}%">Batas {fmtNum(shown.h.limit)} {shown.unit}</span>
+							<span class="dot" style:left="{chart.dotX}%" style:top="{chart.dotY}%"></span>
+							<span class="tip num" class:flip={chart.dotX > 62} class:raise={chart.dotY > 72} style:left="{chart.dotX}%" style:top="{chart.dotY}%">{fmtNum(shown.h.used)} {shown.unit}</span>
+						</div>
+						<div class="axis"><span>1 {trend.month}</span><span>{trend.days} {trend.month}</span></div>
+					</section>
+				{/if}
+
+				{#if cost || network}
+					<div class="stack">
+						{#if cost}
+							<section class="card box grow" aria-labelledby="t-cost">
+								<header class="box-head">
+									{@render badge('wallet', billed ? 'red' : 'green')}
+									<h2 id="t-cost">Biaya{trend ? ` ${trend.month}` : ''}</h2>
+									<span class="chip" data-s={billed ? 'over' : 'ok'}>{billed ? 'Ada tagihan' : 'Gratis'}</span>
+								</header>
+								<p class="money num">{(cost.rows[1] ?? cost.rows[0])?.cells[1]} <small>{rep.currency}</small></p>
+								{#if trend}
+									<div class="days" aria-hidden="true">
+										{#each trend.bills as b, i (i)}
+											<i class:free={b !== null && b < 0.005} class:paid={b !== null && b >= 0.005} class:unknown={b === null && i < trend.elapsed}></i>
+										{/each}
+									</div>
+									{#if freeDays}<p class="fine">{freeDays} hari tanpa tagihan</p>{/if}
+								{/if}
+								{#if cost.rows.length > 2}
+									<ul class="bills">
+										{#each cost.rows.slice(2) as r, i (i)}
+											<li><span>{r.cells[0]?.replace(/^·\s*/, '')}</span><b class="num">{r.cells[1]} {rep.currency}</b></li>
+										{/each}
+									</ul>
+								{/if}
+							</section>
+						{/if}
+						{#if network}
+							<section class="card box" aria-labelledby="t-net">
+								<header class="box-head">
+									{@render badge('up', 'pink')}
+									<h2 id="t-net">{network.title}</h2>
+								</header>
+								{#each network.rows as r, i (i)}{@render meter(r, 'network', 'pink')}{/each}
+							</section>
+						{/if}
+					</div>
+				{/if}
+			</div>
+		{/if}
+
+		{#if vms.length || storage}
+			<div class="line">
+				{#if vms.length}
+					<section class="card box vms" aria-labelledby="t-vm">
+						<header class="box-head">
+							{@render badge('server', 'blue')}
+							<h2 id="t-vm">Aktivitas VM</h2>
+							<span class="legend"><span><i style:background="var(--blue)"></i>CPU</span><span><i style:background="var(--pink)"></i>RAM</span></span>
+						</header>
+						<ul class="vm-list">
+							{#each vms as vm, i (i)}
+								<li class="vm">
+									<svg viewBox="0 0 120 120" aria-hidden="true">
+										<g fill="none" stroke-width="12" stroke-linecap="round" transform="rotate(-90 60 60)">
+											<circle cx="60" cy="60" r="52" stroke="var(--track)" /><circle cx="60" cy="60" r="37" stroke="var(--track)" />
+											{#if vm.cpu}<circle class="ring" cx="60" cy="60" r="52" pathLength="100" stroke="var(--blue)" stroke-dasharray="{Math.min(100, vm.cpu)} 100" />{/if}
+											{#if vm.ram}<circle class="ring" cx="60" cy="60" r="37" pathLength="100" stroke="var(--pink)" stroke-dasharray="{Math.min(100, vm.ram)} 100" />{/if}
+										</g>
+										<path d="M60 28V2" stroke="var(--ink)" stroke-width="2.5" stroke-linecap="round" transform="rotate(72 60 60)" />
+									</svg>
+									<strong class="vm-name">{vm.name}</strong>
+									{#if vm.shape}<span class="fine num">{vm.shape}</span>{/if}
+									<span class="chip" data-s={vm.status}>{vm.label}</span>
+									<span class="vm-num num">
+										<span>CPU <b>{pctText(vm.cpu)}</b></span>
+										<span>RAM <b>{pctText(vm.ram)}</b></span>
+									</span>
+									{#if vm.disk}<span class="fine num">Disk {vm.disk}</span>{/if}
+								</li>
+							{/each}
+						</ul>
+						<p class="fine">Angka p95 selama 7 hari. Garis kecil menandai 20%: VM yang terus di bawahnya bisa diambil kembali oleh Oracle.</p>
+					</section>
+				{/if}
+				{#if storage}
+					{@const left = limit(storage.rows[0]) - used(storage.rows[0])}
+					<section class="card box storage" aria-labelledby="t-disk">
+						<header class="box-head">
+							{@render badge('disk', 'blue')}
+							<h2 id="t-disk">Penyimpanan</h2>
+							<span class="chip" data-s={left < 0 ? 'over' : left === 0 ? 'high' : 'ok'}>{left < 0 ? `Lewat ${fmtNum(-left)} GB` : `Sisa ${fmtNum(left)} GB`}</span>
+						</header>
+						<div class="meters">
+							{#each storage.rows as r, i (i)}{@render meter(r, 'storage', 'blue', i === 0)}{/each}
+						</div>
+					</section>
+				{/if}
+			</div>
+		{/if}
+
+		{#if slots.length}
+			<section class="card box" aria-labelledby="t-slots">
+				<header class="box-head">
+					{@render badge('grid', 'blue')}
+					<h2 id="t-slots">Slot gratis</h2>
+				</header>
+				<ul class="slots">
+					{#each slots as r, i (i)}
+						{@const n = Math.max(1, Math.ceil(limit(r)))}
+						<li>
+							<div class="cells" class:tight={n > 5} class:over={used(r) > limit(r)} aria-hidden="true">
+								{#each Array(n) as _, c (c)}
+									<i style:--on="{Math.max(0, Math.min(1, used(r) - c)) * 100}%"></i>
+								{/each}
+							</div>
+							<strong>{r.cells[0]}</strong>
+							<span class="fine num" class:bad={used(r) > limit(r)}>{slotCaption(r)}</span>
 						</li>
 					{/each}
 				</ul>
-
-				{#if sec.note}
-					<details class="sec-note">
-						<summary>Catatan batas gratis</summary>
-						<p>{sec.note}</p>
-					</details>
-				{/if}
 			</section>
-		{/each}
+		{/if}
 	</div>
 
-
+	{#if notes.length}
+		<details class="fold notes">
+			<summary>Catatan batas gratis</summary>
+			<dl>
+				{#each notes as s (s.id)}<dt>{s.title}</dt><dd>{s.note}</dd>{/each}
+			</dl>
+		</details>
+	{/if}
 {/if}
 
-{/key}
-<section class="card sched-bar" aria-label="Jadwal dan pengiriman laporan">
-	<dl class="sched-grid">
-		<div>
-			<dt>Laporan berikutnya</dt>
-			<dd class="num">{data.next ? fmtWhen(data.next, data.timezone) : 'Belum terjadwal'}</dd>
-		</div>
-		<div>
-			<dt>Jadwal</dt>
-			<dd><code class="sched-code">{data.schedule}</code> <span class="muted">({data.timezone})</span></dd>
-		</div>
-		<div>
-			<dt>Dikirim ke</dt>
-			<dd>
-				{#if data.channels.length}
-					<span class="chan-tags">
-						{#each data.channels as ch (ch)}
-							<span class="chan-tag">{ch}</span>
-						{/each}
-					</span>
-				{:else}
-					Belum ada kanal
-				{/if}
-			</dd>
-		</div>
-		<div>
-			<dt>Durasi terakhir</dt>
-			<dd class="num">{data.run?.duration_ms ? `${(data.run.duration_ms / 1000).toFixed(1)} detik` : 'Belum ada data'}</dd>
-		</div>
-	</dl>
-	<a class="sched-edit" href="/settings">Ubah jadwal</a>
-</section>
+<p class="next">
+	{data.next ? `Laporan berikutnya ${fmtWhen(data.next, data.timezone)}` : 'Laporan otomatis belum terjadwal'}{sentTo ? `, lewat ${sentTo}` : ''}.
+	<a href="/settings">Ubah jadwal</a>
+</p>
 
 <style>
-	.page-top {
-		display: flex;
-		justify-content: space-between;
-		align-items: flex-end;
-		gap: 16px;
-		margin-bottom: 22px;
+	.intro {
+		margin-bottom: 26px;
 	}
-	.meta-line {
-		display: flex;
-		flex-wrap: wrap;
-		align-items: center;
-		gap: 6px;
-		margin-top: 6px;
-		font-size: 13.5px;
+	.intro > p {
+		margin-top: 10px;
 		color: var(--muted);
+		font-size: 16px;
+		max-width: 64ch;
 	}
-	.meta-tag {
-		font-family: var(--mono);
-		font-size: 12.5px;
-		color: var(--ink-2);
-		background: var(--sunk);
-		padding: 2px 7px;
-		border-radius: var(--r-sm);
+	.intro form {
+		margin-top: 20px;
 	}
-	.meta-sep {
-		color: var(--line);
+	.banner p {
+		margin-top: 2px;
+		overflow-wrap: anywhere;
 	}
 
-	.banner-ic {
-		width: 18px;
-		height: 18px;
-		flex: none;
-		margin-top: 2px;
-	}
-	.banner-sub {
-		margin-top: 2px;
-		font-size: 13.5px;
-		opacity: 0.9;
-	}
-
-	.hero {
-		--ink: #f5fbff;
-		--muted: #b9cbdb;
-		--line: #385064;
-		--line-2: #304658;
-		--sunk: #35495e;
-		--ok: #60e9c4;
-		--warn: #ffce74;
-		--high: #ffac70;
-		--over: #ff9292;
-		--info: #c5d2e5;
-		display: grid;
-		grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.8fr);
-		align-items: center;
-		gap: 26px;
-		color: var(--ink);
-		background: radial-gradient(ellipse at 0 100%, #12494c, transparent 53%), #102236;
-		border-color: #274255;
-		border-radius: 20px;
-		padding: 28px;
-		margin-bottom: 18px;
-	}
-	.hero:has(.overview:only-child) { grid-template-columns: 1fr; }
-	.overview {
+	/* ---------------- layout: each line shares its width, and fills it when a card is missing */
+	.bento,
+	.stack {
 		display: flex;
-		align-items: center;
-		gap: 22px;
-	}
-	.dial {
-		position: relative;
-		display: grid;
-		place-content: center;
-		text-align: center;
-		flex: none;
-		width: 112px;
-		aspect-ratio: 1;
-	}
-	.dial i {
-		position: absolute;
-		inset: 0;
-		transform: rotate(calc(var(--tick) * 7.5deg));
-	}
-	.dial i::before {
-		content: '';
-		display: block;
-		margin: auto;
-		width: 3px;
-		height: 12%;
-		border-radius: 4px;
-		background: #597081;
-	}
-	.dial .lit::before { background: var(--ok); }
-	.dial strong { font: 700 28px/1.1 var(--display); }
-	.dial small { font-size: 16px; color: var(--muted); }
-	.dial span, .verdict-label { font-size: 13px; font-weight: 600; color: var(--ok); }
-	.hero[data-tone="high"] .verdict-label { color: var(--high); }
-	.hero[data-tone="warn"] .verdict-label { color: var(--warn); }
-	.hero[data-tone="over"] .verdict-label { color: var(--over); }
-	.quota-title { margin: 26px 0 14px; font-size: 21px; }
-	.hero-verdict {
-		display: grid;
-		gap: 8px;
-		justify-items: start;
-	}
-	.hero-verdict h2 {
-		font-size: clamp(1.2rem, 1.05rem + 0.45vw, 1.45rem);
-		line-height: 1.22;
-	}
-	.hero-verdict p {
-		font-size: 13.5px;
-		color: var(--muted);
-		line-height: 1.5;
-		max-width: 38ch;
-	}
-	.empty-cta {
-		margin-top: 8px;
-	}
-
-	.hero-metrics {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(min(115px, 100%), 1fr));
-		border-left: 1px solid var(--line);
-		padding-left: 24px;
+		flex-direction: column;
 		gap: 20px;
 	}
-	.metric {
-		--c: var(--ok);
+	.line {
+		display: flex;
+		gap: 20px;
+	}
+	.box {
+		min-width: 0;
+		padding: 26px;
+	}
+	.hours {
+		flex: 8 1 0;
 		display: flex;
 		flex-direction: column;
-		gap: 8px;
+	}
+	.stack {
+		flex: 4 1 0;
 		min-width: 0;
 	}
-	.metric + .metric {
-		border-left: 1px solid var(--line-2);
-		padding-left: 20px;
+	.grow {
+		flex: 1;
 	}
-	.metric[data-s="warn"] { --c: var(--warn); }
-	.metric[data-s="high"] { --c: var(--high); }
-	.metric[data-s="over"],
-	.metric[data-s="error"] { --c: var(--over); }
-	.metric[data-s="info"] { --c: var(--info); }
-
-	.metric-head {
+	.vms {
+		flex: 7 1 0;
+	}
+	.storage {
+		flex: 5 1 0;
 		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 6px;
+		flex-direction: column;
 	}
-	.metric-k {
-		font-size: 12.5px;
-		font-weight: 550;
+
+	.box-head {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 10px 12px;
+		min-height: 38px;
+	}
+	.box-head h2 {
+		margin-right: auto;
+	}
+	.badge {
+		display: grid;
+		place-items: center;
+		width: 38px;
+		height: 38px;
+		border-radius: 13px;
+		flex: none;
+	}
+	.badge svg {
+		width: 21px;
+		height: 21px;
+	}
+	.fine {
+		font-size: 14px;
 		color: var(--muted);
 	}
-	.metric-flag {
-		font-size: 11.5px;
-		font-weight: 600;
-		color: var(--c);
-	}
-	.metric-v {
+
+	/* ---------------- A1 hours */
+	.seg {
 		display: flex;
-		align-items: baseline;
-		gap: 4px;
-		line-height: 1.05;
+		padding: 3px;
+		border-radius: 999px;
+		background: var(--sunk);
 	}
-	.metric-v strong {
-		font-family: var(--display);
-		font-size: clamp(1.55rem, 1.35rem + 0.65vw, 2rem);
+	.seg button {
+		min-height: 44px;
+		padding: 0 18px;
+		border: 0;
+		border-radius: 999px;
+		background: transparent;
+		color: var(--muted);
+		font: inherit;
+		font-size: 14px;
 		font-weight: 700;
-		letter-spacing: -0.03em;
+		cursor: pointer;
+		transition: background-color 160ms ease, color 160ms ease;
+	}
+	.seg button[aria-pressed="true"] {
+		background: var(--selected);
+		color: var(--ink);
+		box-shadow: 0 1px 3px var(--shadow-far);
+	}
+	.hours-say {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: flex-end;
+		gap: 8px 18px;
+		margin-top: 18px;
+	}
+	.huge {
+		font-size: clamp(56px, 6vw, 68px);
+		line-height: 1;
+		font-weight: 800;
+		letter-spacing: -0.05em;
+	}
+	.hours-say p {
+		flex: 1 1 260px;
+		max-width: 44ch;
+		font-size: 16px;
+		line-height: 1.5;
+		color: var(--muted);
+	}
+	.hours-say b {
 		color: var(--ink);
 	}
-	.metric-u {
-		font-size: 13px;
+	.chart {
+		position: relative;
+		flex: 1 0 230px;
+		margin-top: 26px;
+	}
+	.chart svg {
+		position: absolute;
+		inset: 0;
+		width: 100%;
+		height: 100%;
+		overflow: visible;
+	}
+	.chart path {
+		vector-effect: non-scaling-stroke;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+	}
+	.limit {
+		stroke: var(--muted);
+		stroke-width: 2;
+		stroke-dasharray: 2 7;
+	}
+	.past,
+	.ahead {
+		fill: none;
+		stroke: var(--orange);
+		stroke-width: 5;
+	}
+	.ahead {
+		stroke-opacity: 0.55;
+		stroke-dasharray: 1 11;
+	}
+	.limit-label {
+		position: absolute;
+		left: 0;
+		margin-top: 5px;
+		font-size: 14px;
 		font-weight: 600;
 		color: var(--muted);
 	}
-	.metric-d {
-		font-size: 12.5px;
+	.dot {
+		position: absolute;
+		width: 20px;
+		height: 20px;
+		margin: -10px 0 0 -10px;
+		border: 5px solid var(--orange);
+		border-radius: 50%;
+		background: var(--surface);
+	}
+	.tip {
+		position: absolute;
+		margin: 16px 0 0 14px;
+		padding: 7px 13px;
+		border-radius: 14px;
+		background: var(--btn);
+		color: var(--btn-ink);
+		font-size: 14px;
+		font-weight: 700;
+		white-space: nowrap;
+	}
+	.tip.flip {
+		translate: -100% 0;
+		margin-left: -14px;
+	}
+	.tip.raise {
+		margin-top: -50px;
+	}
+	.axis {
+		display: flex;
+		justify-content: space-between;
+		margin-top: 10px;
+		font-size: 14px;
 		color: var(--muted);
 	}
 
-	/* ---------------- alert strip */
-	.alert-box {
-		display: block;
+	/* ---------------- cost */
+	.money {
+		margin-top: 18px;
+		font-size: clamp(40px, 4.4vw, 52px);
+		line-height: 1;
+		font-weight: 800;
+		letter-spacing: -0.05em;
+		overflow-wrap: anywhere;
 	}
-	.alert-list {
-		margin: 6px 0 0;
-		padding-left: 18px;
+	.money small {
+		font-size: 20px;
+		font-weight: 700;
+		letter-spacing: 0;
+		color: var(--muted);
+	}
+	.days {
 		display: grid;
-		gap: 4px;
+		grid-template-columns: repeat(11, minmax(0, 1fr));
+		gap: 7px;
+		margin: 22px 0 14px;
+	}
+	.days i {
+		aspect-ratio: 1;
+		border-radius: 50%;
+		background: var(--sunk);
+	}
+	.days .free {
+		background: var(--green);
+	}
+	.days .paid {
+		background: var(--red);
+	}
+	.days .unknown {
+		background: none;
+		border: 2px solid var(--track);
+	}
+	.bills {
+		list-style: none;
+		margin: 14px 0 0;
+		padding: 0;
+		font-size: 14px;
+	}
+	.bills li {
+		display: flex;
+		justify-content: space-between;
+		gap: 12px;
+		padding: 8px 0;
+		border-top: 1px solid var(--line-2);
 	}
 
-	/* ---------------- identity motif: precision quota gauge */
-	.gauge {
-		position: relative;
-		height: 8px;
-		border-radius: 4px;
+	/* ---------------- meters */
+	.meter {
+		margin-top: 16px;
+	}
+	.meter-top {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: space-between;
+		align-items: baseline;
+		gap: 2px 12px;
+	}
+	.meter-k {
+		font-size: 15px;
+		color: var(--muted);
+	}
+	.meter-v {
+		font-size: 14px;
+		color: var(--muted);
+	}
+	.meter-v strong {
+		margin-right: 3px;
+		font-size: 20px;
+		line-height: 1.1;
+		font-weight: 800;
+		letter-spacing: -0.02em;
+		color: var(--ink);
+	}
+	.bar {
+		height: 16px;
+		margin-top: 8px;
+		border-radius: 999px;
 		background: var(--sunk);
-		background-image:
-			linear-gradient(
-				to right,
-				transparent calc(50% - 0.5px),
-				var(--surface) calc(50% - 0.5px),
-				var(--surface) calc(50% + 0.5px),
-				transparent calc(50% + 0.5px)
-			),
-			linear-gradient(
-				to right,
-				transparent calc(80% - 0.5px),
-				var(--surface) calc(80% - 0.5px),
-				var(--surface) calc(80% + 0.5px),
-				transparent calc(80% + 0.5px)
-			);
 		overflow: hidden;
 	}
-	.gauge-fill,
-	.gauge-proj {
-		position: absolute;
-		inset: 0 auto 0 0;
-		border-radius: 4px;
-		background: var(--c);
+	.bar span {
+		display: block;
+		height: 100%;
+		border-radius: 999px;
 	}
-	.gauge-proj {
-		opacity: 0.28;
+	.bar span:not([style*="width: 0%"]) {
+		min-width: 16px;
 	}
-
-
-	.quota-grid {
-		display: grid;
-		grid-template-columns: repeat(2, minmax(0, 1fr));
-		gap: 16px;
-		margin-bottom: 16px;
+	.big .meter-v strong {
+		font-size: 40px;
+		letter-spacing: -0.04em;
 	}
-	.panel {
+	.big .bar {
+		height: 84px;
+		margin-top: 12px;
+	}
+	.big .bar,
+	.big .bar span {
+		border-radius: 18px;
+	}
+	.meters {
+		flex: 1;
 		display: flex;
 		flex-direction: column;
-		padding: 20px 22px 18px;
-		min-width: 0;
-	}
-	.panel-head {
-		display: flex;
-		justify-content: space-between;
-		align-items: flex-start;
-		gap: 12px;
-		padding-bottom: 14px;
-		border-bottom: 1px solid var(--line-2);
-	}
-	.panel-ok {
-		font-size: 12px;
-		font-weight: 600;
-		color: var(--ok);
+		justify-content: space-evenly;
+		gap: 10px;
 	}
 
-	.rows {
-		list-style: none;
-		margin: 0;
-		padding: 0;
-		display: grid;
-	}
-	.row {
-		--c: var(--panel-color, var(--accent));
-		display: grid;
-		gap: 8px;
-		padding: 13px 0;
-	}
-	.row + .row {
-		border-top: 1px solid var(--line-2);
-	}
-	.row[data-s="warn"] { --c: var(--warn); }
-	.row[data-s="high"] { --c: var(--high); }
-	.row[data-s="over"],
-	.row[data-s="error"] { --c: var(--over); }
-	.row[data-s="info"] { --c: var(--info); }
-
-	.row-top {
+	/* ---------------- VMs */
+	.legend {
 		display: flex;
-		justify-content: space-between;
-		align-items: baseline;
-		gap: 12px;
-		flex-wrap: wrap;
-	}
-	.row-label {
-		display: inline-flex;
-		align-items: center;
-		gap: 8px;
+		gap: 14px;
 		font-size: 14px;
-		font-weight: 500;
-		color: var(--ink-2);
-	}
-	.row-badge {
-		font-size: 11.5px;
-		font-weight: 600;
-		color: var(--c);
-		background: color-mix(in oklab, var(--c) 12%, transparent);
-		padding: 2px 7px;
-		border-radius: var(--r-sm);
-	}
-	.row-val {
-		display: inline-flex;
-		align-items: baseline;
-		gap: 4px;
-		font-size: 13.5px;
-	}
-	.row-val strong {
-		font-size: 15px;
-		font-weight: 650;
-		color: var(--ink);
-	}
-	.row-lim {
-		color: var(--muted);
-		font-size: 13px;
-	}
-	.row-pct {
-		margin-left: 6px;
-		font-size: 12px;
 		font-weight: 600;
 		color: var(--muted);
-		background: var(--sunk);
-		padding: 1px 6px;
-		border-radius: 4px;
 	}
-	.row[data-s="high"] .row-pct,
-	.row[data-s="over"] .row-pct,
-	.row[data-s="warn"] .row-pct {
-		color: var(--c);
-		background: color-mix(in oklab, var(--c) 12%, transparent);
-	}
-	.row-sub {
-		font-size: 12.5px;
-		color: var(--muted);
-	}
-	.row-sub strong {
-		color: var(--ink-2);
-		font-weight: 600;
-	}
-	.row-pairs {
-		display: flex;
-		flex-wrap: wrap;
-		gap: 6px 20px;
-		font-size: 13px;
-		color: var(--muted);
-	}
-	.row-pairs strong {
-		color: var(--ink);
-	}
-
-	/* ---------------- modern accessible disclosure (details) */
-	.sec-note {
-		margin-top: auto;
-		padding-top: 12px;
-		border-top: 1px solid var(--line-2);
-		font-size: 13px;
-		color: var(--muted);
-	}
-	.sec-note summary {
-		list-style: none;
+	.legend span {
 		display: inline-flex;
 		align-items: center;
 		gap: 7px;
-		cursor: pointer;
-		font-weight: 550;
-		color: var(--muted);
-		min-height: 32px;
-		transition: color 140ms ease;
 	}
-	.sec-note summary::-webkit-details-marker {
-		display: none;
-	}
-	.sec-note summary:hover {
-		color: var(--ink);
-	}
-	.sec-note summary::before {
-		content: "";
-		inline-size: 14px;
-		block-size: 14px;
-		flex: none;
-		background-color: currentColor;
-		mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat center / contain;
-		rotate: -90deg;
-	}
-	.sec-note[open] > summary::before {
-		rotate: 0deg;
-	}
-	.sec-note::details-content {
-		interpolate-size: allow-keywords;
-		overflow: clip;
-		contain: layout;
-	}
-	.sec-note:not([open])::details-content {
-		block-size: 0;
-	}
-	.sec-note p {
-		margin-top: 8px;
-		line-height: 1.55;
-		white-space: pre-line;
-		color: var(--ink-2);
-	}
-	@media (prefers-reduced-motion: no-preference) {
-		.sec-note summary::before {
-			transition: rotate 180ms ease;
-		}
-		.sec-note::details-content {
-			transition: block-size 220ms ease, content-visibility 220ms ease allow-discrete;
-		}
-	}
-
-	/* ---------------- idle infrastructure band */
-	.idle-band {
-		padding: 20px 22px 18px;
-		margin-bottom: 16px;
-	}
-	.band-sub {
-		margin-top: 4px;
-		font-size: 13px;
-		color: var(--muted);
-	}
-	.idle-list {
-		display: grid;
-		margin-top: 4px;
-	}
-	.idle-row {
-		display: grid;
-		grid-template-columns: minmax(200px, 1fr) minmax(0, 2fr);
-		align-items: center;
-		gap: 14px 24px;
-		padding: 14px 0;
-	}
-	.idle-row + .idle-row {
-		border-top: 1px solid var(--line-2);
-	}
-	.idle-name {
-		display: flex;
-		align-items: center;
-		gap: 10px;
-		flex-wrap: wrap;
-	}
-	.mono-id {
-		font-family: var(--mono);
-		font-size: 13.5px;
-		font-weight: 550;
-		color: var(--ink);
-		word-break: break-all;
-	}
-	.idle-stats {
-		display: grid;
-		grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-		gap: 10px 18px;
-	}
-	.idle-stat {
-		display: grid;
-		gap: 2px;
-		padding: 10px 12px;
-		border-radius: var(--r-md);
-		background: var(--surface-2);
-		border: 1px solid var(--line-2);
-	}
-	.idle-k {
-		font-size: 12px;
-		color: var(--muted);
-		font-weight: 550;
-	}
-	.idle-v {
-		font-size: 14px;
-		font-weight: 650;
-		color: var(--ink);
-	}
-
-	/* ---------------- schedule footer bar */
-	.sched-bar {
-		display: flex;
-		align-items: center;
-		justify-content: space-between;
-		gap: 20px;
-		padding: 16px 22px;
-		background: var(--surface-2);
-	}
-	.sched-grid {
-		flex: 1;
-		display: grid;
-		grid-template-columns: repeat(4, minmax(0, 1fr));
-		gap: 14px 20px;
-		margin: 0;
-		font-size: 13.5px;
-	}
-	.sched-grid dt {
-		font-size: 12px;
-		color: var(--muted);
-		font-weight: 550;
-		margin-bottom: 3px;
-	}
-	.sched-grid dd {
-		margin: 0;
-		color: var(--ink);
-		font-weight: 550;
-	}
-	.sched-code {
-		font-family: var(--mono);
-		font-size: 12.5px;
-		background: var(--sunk);
-		padding: 2px 6px;
-		border-radius: 4px;
-	}
-	.chan-tags {
-		display: inline-flex;
-		flex-wrap: wrap;
-		gap: 5px;
-	}
-	.chan-tag {
-		font-family: var(--mono);
-		font-size: 12px;
-		color: var(--ink-2);
-		background: var(--sunk);
-		padding: 2px 7px;
-		border-radius: 4px;
-	}
-	.sched-edit {
-		flex: none;
-		display: inline-flex;
-		align-items: center;
-		min-height: 40px;
-		padding: 0 12px;
-		border-radius: var(--r-md);
-		border: 1px solid var(--line);
-		background: var(--surface);
-		font-size: 13px;
-		font-weight: 600;
-		color: var(--ink-2);
-		text-decoration: none;
-		transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
-	}
-	.sched-edit:hover {
-		background: var(--sunk);
-		border-color: var(--input-border);
-		color: var(--ink);
-	}
-
-	/* ---------------- responsive breakpoints */
-	.panel[data-section="a1_hours"] { --panel-color: #8084e7; }
-	.panel[data-section="network"] { --panel-color: #438ee1; }
-	.panel[data-section="storage"] { --panel-color: #d99035; }
-	.panel-head h2 { font-size: 18px; }
-	.panel-ok { display: inline-flex; align-items: center; gap: 6px; }
-	.panel-ok::before {
-		content: '';
-		width: 7px;
-		height: 7px;
-		background: currentColor;
+	.legend i {
+		width: 11px;
+		height: 11px;
 		border-radius: 50%;
 	}
-	.idle-stat { --c: var(--accent); }
-	.idle-stat:nth-child(2) { --c: #8286e8; }
-	.idle-stat:nth-child(3) { --c: #469be1; }
-	.idle-stat .gauge { height: 5px; margin-top: 7px; }
-	.idle-stats { align-items: stretch; }
-	.idle-v { align-self: end; }
-	.metric-head { flex-wrap: wrap; }
-	.metric-d { overflow-wrap: anywhere; }
-	@media (min-width: 1310px) {
-		.quota-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+	.vm-list {
+		list-style: none;
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 176px), 1fr));
+		gap: 12px;
+		margin: 20px 0 16px;
+		padding: 0;
 	}
+	.vm {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		min-width: 0;
+		padding: 20px 10px;
+		border-radius: 22px;
+		background: var(--bg);
+		text-align: center;
+	}
+	.vm svg {
+		width: 132px;
+		height: 132px;
+		margin-bottom: 14px;
+	}
+	.vm-name {
+		max-width: 100%;
+		font-size: 16px;
+		font-weight: 700;
+		overflow-wrap: anywhere;
+	}
+	.vm .chip {
+		margin: 12px 0 14px;
+	}
+	.vm-num {
+		display: flex;
+		flex-wrap: wrap;
+		justify-content: center;
+		gap: 2px 12px;
+		font-size: 14px;
+		color: var(--muted);
+	}
+	.vm-num b {
+		color: var(--ink);
+	}
+	.vm-num + .fine {
+		margin-top: 4px;
+	}
+
+	/* ---------------- slots */
+	.slots {
+		list-style: none;
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+		gap: 24px;
+		margin: 22px 0 0;
+		padding: 0;
+	}
+	.slots strong {
+		display: block;
+		margin-top: 10px;
+		font-size: 15px;
+		font-weight: 700;
+	}
+	.cells {
+		--c: var(--blue);
+		display: flex;
+		gap: 5px;
+	}
+	.cells.over {
+		--c: var(--red);
+	}
+	.cells i {
+		flex: 1;
+		height: 30px;
+		border-radius: 9px;
+		background: linear-gradient(to right, var(--c) var(--on), var(--sunk) var(--on));
+	}
+	.cells.tight {
+		gap: 2px;
+	}
+	.cells.tight i {
+		border-radius: 4px;
+	}
+	.bad {
+		color: var(--over);
+		font-weight: 700;
+	}
+
+	/* ---------------- disclosures */
+	.fold summary {
+		display: inline-flex;
+		align-items: center;
+		min-height: 44px;
+		cursor: pointer;
+		font-weight: 700;
+		text-decoration: underline;
+		text-underline-offset: 4px;
+		text-decoration-color: var(--input-border);
+	}
+	.fold summary:hover {
+		text-decoration-color: currentColor;
+	}
+	.alerts {
+		margin-top: 4px;
+	}
+	.alerts summary {
+		color: var(--high);
+	}
+	.alerts ul {
+		display: grid;
+		gap: 6px;
+		max-width: 80ch;
+		margin: 4px 0 0;
+		padding: 16px 20px 16px 38px;
+		border-radius: 20px;
+		background: var(--high-bg);
+		color: var(--high);
+	}
+	.notes {
+		margin-top: 18px;
+		font-size: 14px;
+	}
+	.notes dl {
+		display: grid;
+		gap: 4px;
+		max-width: 80ch;
+		margin: 6px 0 0;
+	}
+	.notes dt {
+		font-weight: 700;
+	}
+	.notes dd {
+		margin: 0 0 12px;
+		color: var(--muted);
+		white-space: pre-line;
+	}
+	.next {
+		margin-top: 22px;
+		text-align: center;
+		font-size: 14px;
+		color: var(--muted);
+	}
+	.next a {
+		display: inline-block;
+		padding: 10px 4px;
+		color: var(--ink);
+		font-weight: 600;
+	}
+
 	@media (prefers-reduced-motion: no-preference) {
-		.hero, .idle-band, .panel {
-			animation: arrive 480ms cubic-bezier(.2,.8,.25,1) backwards;
+		.ring {
+			animation: draw 900ms cubic-bezier(0.2, 0.78, 0.2, 1) backwards;
 		}
-		.idle-band { animation-delay: 70ms; }
-		.panel {
-			animation-delay: calc(120ms + var(--index) * 50ms);
-			transition: transform 220ms ease, border-color 220ms ease;
-		}
-		.dial i::before {
-			animation: tick-in 320ms ease backwards;
-			animation-delay: calc(var(--tick) * 14ms);
-		}
-		.gauge-fill, .gauge-proj {
+		.bar span {
 			transform-origin: left;
-			animation: measure 850ms cubic-bezier(.2,.78,.2,1) 180ms backwards;
-		}
-		@media (hover: hover) {
-			.panel:hover {
-				transform: translateY(-3px);
-				border-color: color-mix(in srgb, var(--accent) 45%, var(--line));
-			}
+			animation: grow 800ms cubic-bezier(0.2, 0.78, 0.2, 1) backwards;
 		}
 	}
-	@keyframes arrive { from { opacity: 0; transform: translateY(14px); } }
-	@keyframes tick-in { from { opacity: 0; transform: translateY(6px) scaleY(.3); } }
-	@keyframes measure { from { transform: scaleX(0); } }
+	@keyframes draw {
+		from {
+			stroke-dasharray: 0 100;
+		}
+	}
+	@keyframes grow {
+		from {
+			transform: scaleX(0);
+		}
+	}
 
-	@media (max-width: 1190px) {
-		.idle-row { grid-template-columns: 1fr; }
-		.hero {
-			grid-template-columns: 1fr;
-			gap: 20px;
-		}
-		.hero-metrics {
-			border-left: 0;
-			border-top: 1px solid var(--line-2);
-			padding-left: 0;
-			padding-top: 18px;
-		}
-		.sched-bar {
+	@media (max-width: 960px) {
+		.line {
 			flex-direction: column;
-			align-items: stretch;
 		}
-		.sched-grid {
+		.line,
+		.bento,
+		.stack {
+			gap: 14px;
+		}
+		.hours,
+		.stack,
+		.vms,
+		.storage {
+			flex: none;
+		}
+	}
+	@media (max-width: 480px) {
+		.box {
+			padding: 22px 20px;
+		}
+		.slots {
 			grid-template-columns: repeat(2, minmax(0, 1fr));
-		}
-		.sched-edit {
-			justify-content: center;
+			gap: 22px 16px;
 		}
 	}
-
-	@media (max-width: 820px) {
-		.page-top {
-			align-items: flex-start;
-		}
-		.refresh-form {
-			display: none;
-		}
-		.quota-grid {
-			grid-template-columns: 1fr;
-		}
-		.idle-row {
-			gap: 10px;
-		}
-	}
-
-	@media (max-width: 580px) {
-		.dial { width: 84px; }
-		.dial strong { font-size: 21px; }
-		.dial small, .dial span { font-size: 12px; }
-		.overview { gap: 14px; }
-		.hero {
-			padding: 18px;
-		}
-		.hero-metrics {
-			grid-template-columns: 1fr;
-			gap: 12px;
-		}
-		.metric {
-			display: grid;
-			grid-template-columns: 1fr auto;
-			align-items: center;
-			gap: 4px 10px;
-		}
-		.metric-v { grid-area: 1 / 2 / 3; }
-		.metric-v strong { font-size: 23px; }
-		.metric .gauge { display: none; }
-		.idle-stats {
-			grid-template-columns: 1fr;
-		}
-		.metric + .metric {
-			border-left: 0;
-			border-top: 1px solid var(--line-2);
-			padding-left: 0;
-			padding-top: 14px;
-		}
-		.panel,
-		.idle-band {
-			padding: 16px;
-		}
-		.sched-bar {
-			padding: 16px;
-		}
-		.sched-grid {
-			grid-template-columns: 1fr;
-			gap: 12px;
-		}
-	}
-
 	@media (forced-colors: active) {
-		.gauge {
+		.bar,
+		.cells i,
+		.days i {
 			border: 1px solid CanvasText;
 		}
-		.gauge-fill {
-			background: Highlight;
+		.bar span {
+			background: Highlight !important;
 		}
 	}
 </style>
